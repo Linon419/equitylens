@@ -242,14 +242,6 @@ class Settings(BaseSettings):
         return self.OPENAI_ORGANIZATION
 
     @cached_property
-    def ASYNC_DATABASE_URI(self) -> str:
-        return (
-            make_url(self.DATABASE_URL)
-            .set(drivername="postgresql+asyncpg")
-            .render_as_string(hide_password=False)
-        )
-
-    @cached_property
     def SYNC_DATABASE_URI(self) -> str:
         return (
             make_url(self.DATABASE_URL)

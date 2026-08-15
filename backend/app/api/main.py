@@ -7,7 +7,6 @@ from app.api.routes import (
     health,
     internal_jobs,
     jobs,
-    qa,
     watchlist,
 )
 
@@ -19,4 +18,3 @@ api_router.include_router(chat.router, tags=["chat"])
 api_router.include_router(jobs.router, tags=["jobs"])
 api_router.include_router(internal_jobs.router, tags=["internal-jobs"])
 api_router.include_router(watchlist.router, tags=["watchlist"])
-api_router.include_router(qa.router, prefix="/qa", tags=["qa"])

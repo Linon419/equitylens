@@ -68,9 +68,7 @@ def test_docker_profile_accepts_docker_providers() -> None:
     assert settings.DEPLOYMENT_TARGET == "docker"
     assert settings.PROJECT_NAME == "equitylens-api"
     assert settings.SYNC_DATABASE_URI.startswith("postgresql+psycopg2://")
-    assert settings.ASYNC_DATABASE_URI.startswith("postgresql+asyncpg://")
     assert "app:app@" in settings.SYNC_DATABASE_URI
-    assert "app:app@" in settings.ASYNC_DATABASE_URI
     assert settings.MARKET_DATA_PROVIDER == "yahoo"
     assert settings.RESEARCH_MODEL == "gpt-5-mini"
     assert settings.GUEST_DAILY_ANALYSIS_LIMIT == 2
