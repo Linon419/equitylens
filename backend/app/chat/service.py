@@ -2,20 +2,31 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
 from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 from sqlmodel import Session
 
+from app.chat.ai_sdk_stream import ChatStreamEvent
 from app.chat.answer_schemas import stored_response_kind
 from app.chat.citation_binding import bind_answer_citations
+from app.chat.graph import (
+    AnswerAgent,
+    ChatGraphServices,
+    ChatGraphState,
+    ContextProvider,
+    ConversationSummarizer,
+    EvidencePipeline,
+    IntentRouter,
+    PreparedAnswerEvidence,
+    build_chat_graph,
+    run_chat_graph,
+)
 from app.chat.intents import AgentRouteDecision
 from app.chat.quota import ChatQuotaLease, ChatQuotaService
 from app.chat.repository import ConversationRepository
 from app.chat.schemas import (
     AcceptedEvent,
-    AnswerEvidencePack,
     CitationPublic,
     CompleteEvent,
     ContextSelection,
@@ -30,8 +41,6 @@ from app.chat.schemas import (
     StoredResearchAnswer,
     StructuredContextPack,
 )
-from app.chat.sse import ChatStreamEvent
-from app.chat.web_trace import WebSearchTraceRecord
 from app.core.errors import DomainError
 from app.models.chat_model import (
     CompanyConversation,
@@ -39,6 +48,18 @@ from app.models.chat_model import (
 )
 from app.models.company_model import Company
 from app.quota.identity import RequestPrincipal
+
+__all__ = [
+    "AnswerAgent",
+    "CompanyResearchChatService",
+    "ContextProvider",
+    "ConversationSummarizer",
+    "EvidencePipeline",
+    "IntentRouter",
+    "MessageCommand",
+    "PreparedAnswerEvidence",
+    "RetryCommand",
+]
 
 _CONTEXT_LIST = TypeAdapter(list[ContextSelection])
 _STORED_ANSWER = TypeAdapter(StoredAgentAnswer)
@@ -75,43 +96,6 @@ class RetryCommand:
     principal: RequestPrincipal
 
 
-@dataclass(frozen=True, slots=True)
-class PreparedAnswerEvidence:
-    evidence: AnswerEvidencePack
-    web_traces: list[WebSearchTraceRecord]
-
-
-class ContextProvider(Protocol):
-    async def resolve(self, **kwargs: Any) -> StructuredContextPack: ...
-
-
-class EvidencePipeline(Protocol):
-    async def prepare_internal(self, **kwargs: Any) -> object: ...
-
-    async def add_web(self, **kwargs: Any) -> PreparedAnswerEvidence: ...
-
-
-class AnswerAgent(Protocol):
-    model_id: str
-
-    async def create_plan(
-        self,
-        question: str,
-        evidence: AnswerEvidencePack,
-        **kwargs: Any,
-    ) -> ResearchAnswerPlan: ...
-
-
-class IntentRouter(Protocol):
-    model_id: str
-
-    async def route(self, **kwargs: Any) -> AgentRouteDecision: ...
-
-
-class ConversationSummarizer(Protocol):
-    async def summarize(self, **kwargs: Any) -> str: ...
-
-
 class CompanyResearchChatService:
     def __init__(
         self,
@@ -135,6 +119,13 @@ class CompanyResearchChatService:
         self._answer_agent = answer_agent
         self._summarizer = summarizer
         self._now = now or (lambda: datetime.now(UTC))
+        self._graph = build_chat_graph(
+            ChatGraphServices(
+                intent_router=intent_router,
+                evidence_pipeline=evidence_pipeline,
+                answer_agent=answer_agent,
+            )
+        )
 
     def quota_status(self, principal: RequestPrincipal):
         return self._quota.status(principal, now=self._now())
@@ -382,19 +373,30 @@ class CompanyResearchChatService:
         try:
             self._repository.set_planning(assistant.id)
             self._session.commit()
-            yield self._stage_event("route")
             history, summary = await self._conversation_context(
                 conversation,
                 current_message_id=user_message.id,
             )
-            route = await self._intent_router.route(
-                question=user_message.content,
-                company_name=company.name,
-                symbol=company.symbol,
-                locale=user_message.locale,
-                history=history,
-                summary=summary,
-            )
+            state: ChatGraphState = {
+                "question": user_message.content,
+                "locale": user_message.locale,
+                "history": history,
+                "summary": summary,
+                "company": company,
+                "structured": structured,
+                "principal": principal,
+                "conversation_id": conversation.id,
+                "assistant_message_id": assistant.id,
+            }
+            final: dict = {}
+            async for kind, value in run_chat_graph(self._graph, state):
+                if kind == "stage":
+                    stage = value
+                    yield self._stage_event(stage)
+                else:
+                    final = value
+
+            route = final["route"]
             if route.interaction_mode != "research":
                 stored = self._complete_plain_answer(
                     assistant=assistant,
@@ -412,44 +414,9 @@ class CompanyResearchChatService:
                 )
                 return
 
-            question = route.resolved_question
-            if question is None:
-                raise ValueError("research route requires resolved question")
-
-            stage = "retrieval"
-            yield self._stage_event("retrieval")
-            internal = await self._evidence_pipeline.prepare_internal(
-                company=company,
-                structured_context=structured,
-                question=question,
-                context_labels=[item.label for item in structured.items],
-                history=history,
-                summary=summary,
-                locale=user_message.locale,
-                analysis_skills=route.analysis_skills,
-            )
-
-            stage = "web"
-            yield self._stage_event("web")
-            prepared = await self._evidence_pipeline.add_web(
-                internal=internal,
-                company=company,
-                question=question,
-                locale=user_message.locale,
-                principal=principal,
-                conversation_id=conversation.id,
-                assistant_message_id=assistant.id,
-            )
-
-            stage = "compose"
-            yield self._stage_event("compose")
-            plan = await self._answer_agent.create_plan(
-                question,
-                prepared.evidence,
-                locale=user_message.locale,
-                history=history,
-                analysis_skills=route.analysis_skills,
-            )
+            question = final["resolved_question"]
+            prepared = final["prepared"]
+            plan = final["plan"]
 
             stage = "verify"
             yield self._stage_event("verify")

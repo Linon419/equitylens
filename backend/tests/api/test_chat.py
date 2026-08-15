@@ -18,6 +18,7 @@ from app.api.deps import (
     get_job_backend,
     get_sec_data_provider,
 )
+from app.chat.ai_sdk_stream import ChatStreamEvent
 from app.chat.repository import ConversationRepository
 from app.chat.schemas import (
     AcceptedEvent,
@@ -26,7 +27,6 @@ from app.chat.schemas import (
     ReadinessResource,
     StructuredContextPack,
 )
-from app.chat.sse import ChatStreamEvent
 from app.core.errors import DomainError
 from app.jobs.schemas import JobSubmission
 from app.main import create_app
@@ -429,7 +429,10 @@ def test_message_stream_prefetches_errors_and_sets_sse_headers(chat_api) -> None
     assert streamed.headers["content-type"].startswith("text/event-stream")
     assert streamed.headers["cache-control"] == "no-cache, no-transform"
     assert streamed.headers["x-accel-buffering"] == "no"
-    assert "event: accepted" in streamed.text
+    assert streamed.headers["x-vercel-ai-ui-message-stream"] == "v1"
+    assert '"type":"start"' in streamed.text
+    assert '"type":"data-accepted"' in streamed.text
+    assert streamed.text.rstrip().endswith("data: [DONE]")
     assert quota_error.status_code == 429
     assert quota_error.json()["code"] == "CHAT_DAILY_QUOTA_EXCEEDED"
     assert context_error.status_code == 422
@@ -451,7 +454,7 @@ def test_retry_and_quota_routes_use_current_principal(chat_api) -> None:
     current_quota = chat_api.client.get("/api/v1/chat-quota")
 
     assert retried.status_code == 200
-    assert "event: accepted" in retried.text
+    assert '"type":"data-accepted"' in retried.text
     assert foreign.status_code == 404
     assert chat_api.chat.retries[0].assistant_message_id == assistant_id
     assert current_quota.status_code == 200

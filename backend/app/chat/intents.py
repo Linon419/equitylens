@@ -10,6 +10,7 @@ from app.chat.market_analysis_skills import (
 )
 
 InteractionMode = Literal["conversation", "clarification", "research"]
+RetrievalStrategy = Literal["targeted_search", "section_read", "hybrid"]
 RouteText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000),
@@ -35,6 +36,14 @@ For research, select zero to three analysis_skills from the catalog below. Selec
 only workflows materially requested by the user. Broad business, supply-chain,
 filing, and risk questions usually need an empty list. Conversation and
 clarification always use an empty list.
+For research, also choose retrieval_strategy — how the filing should be read:
+- targeted_search: specific facts, figures, dates, or named items. Ranked
+  passage search over the filing index. This is the default.
+- section_read: summary, overview, or "what does the filing say about X"
+  questions where whole filing sections must be read end to end.
+- hybrid: comparisons or multi-part questions that need both a section's full
+  narrative and targeted passages.
+Conversation and clarification always use targeted_search.
 {market_analysis_catalog()}"""
 
 
@@ -47,6 +56,7 @@ class AgentRouteDecision(BaseModel):
         default_factory=list,
         max_length=3,
     )
+    retrieval_strategy: RetrievalStrategy = "targeted_search"
     resolved_question: RouteText | None = None
     response: RouteText | None = None
 

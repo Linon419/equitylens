@@ -249,3 +249,149 @@ async def test_deterministic_summary_has_hard_character_bound() -> None:
 
     assert len(result) <= 20
     assert result.endswith("newest message")
+
+
+@dataclass
+class SectionAwareRepository(FakeStructuredRepository):
+    """Repository fake that also serves whole filing sections."""
+
+    sections: list[Any] = field(default_factory=list)
+    section_calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def filing_sections(self, filing_id, *, headings=None, limit=4):
+        self.section_calls.append(
+            {"filing_id": filing_id, "headings": headings, "limit": limit}
+        )
+        return self.sections[:limit]
+
+
+@dataclass
+class FakeSection:
+    id: Any
+    heading: str
+    source_anchor: str
+    text: str
+
+
+def retrieval_fixtures():
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+    filing = Filing(
+        company_id=1,
+        accession_number="0000320193-25-000079",
+        form="10-K",
+        fiscal_period="FY2025",
+        filed_at=date(2025, 10, 31),
+        report_date=date(2025, 9, 27),
+        primary_document="aapl-20250927.htm",
+        source_url="https://www.sec.gov/aapl-20250927.htm",
+        retrieved_at=NOW,
+    )
+    chunk = ChunkCandidate(
+        id=uuid4(),
+        filing_id=filing.id,
+        section_id=uuid4(),
+        text="Apple depends on manufacturing partners for key components.",
+        token_count=10,
+        source_anchor="item-1",
+        heading="Item 1",
+        source_url=filing.source_url,
+    )
+    section = FakeSection(
+        id=uuid4(),
+        heading="Item 1A. Risk Factors",
+        source_anchor="item-1a",
+        text="Supply concentration and macroeconomic conditions may affect results.",
+    )
+    return company, filing, chunk, section
+
+
+def build_pipeline(repository, retriever):
+    return CompanyResearchEvidencePipeline(
+        repository,
+        retriever,
+        FakeWebSearch(
+            WebSearchResult(
+                decision="not_needed",
+                selected_pages=[],
+                traces=[],
+                evidence_gap=None,
+            )
+        ),
+        now=lambda: NOW,
+    )
+
+
+async def run_internal(pipeline, company, *, strategy, question="Summarize the risks"):
+    return await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question=question,
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="en-US",
+        retrieval_strategy=strategy,
+    )
+
+
+@pytest.mark.asyncio
+async def test_section_read_strategy_reads_sections_instead_of_searching() -> None:
+    company, filing, chunk, section = retrieval_fixtures()
+    repository = SectionAwareRepository(filing=filing, sections=[section])
+    retriever = FakeRetriever(chunk)
+    pipeline = build_pipeline(repository, retriever)
+
+    internal = await run_internal(pipeline, company, strategy="section_read")
+
+    assert retriever.calls == []
+    assert repository.section_calls[0]["headings"] == ["risk factor"]
+    section_records = [
+        record
+        for record in internal.records
+        if record.candidate.evidence_id.startswith("filing-section:")
+    ]
+    assert len(section_records) == 1
+    assert section_records[0].candidate.source_anchor == "item-1a"
+    assert section_records[0].source_text == section.text
+    assert section_records[0].candidate.attributes["retrieval"] == "section_read"
+
+
+@pytest.mark.asyncio
+async def test_hybrid_strategy_combines_search_and_section_reads() -> None:
+    company, filing, chunk, section = retrieval_fixtures()
+    repository = SectionAwareRepository(filing=filing, sections=[section])
+    pipeline = build_pipeline(repository, FakeRetriever(chunk))
+
+    internal = await run_internal(pipeline, company, strategy="hybrid")
+
+    kinds = {record.candidate.evidence_id.split(":")[0] for record in internal.records}
+    assert "filing" in kinds
+    assert "filing-section" in kinds
+
+
+@pytest.mark.asyncio
+async def test_targeted_search_is_the_default_and_skips_section_reads() -> None:
+    company, filing, chunk, section = retrieval_fixtures()
+    repository = SectionAwareRepository(filing=filing, sections=[section])
+    retriever = FakeRetriever(chunk)
+    pipeline = build_pipeline(repository, retriever)
+
+    internal = await run_internal(pipeline, company, strategy="targeted_search")
+
+    assert len(retriever.calls) == 1
+    assert repository.section_calls == []
+    assert not any(
+        record.candidate.evidence_id.startswith("filing-section:")
+        for record in internal.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_section_read_without_sections_reports_gap() -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    repository = SectionAwareRepository(filing=filing, sections=[])
+    pipeline = build_pipeline(repository, FakeRetriever(chunk))
+
+    internal = await run_internal(pipeline, company, strategy="section_read")
+
+    assert "FILING_SECTION_TEXT_MISSING" in internal.evidence_gaps

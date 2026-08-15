@@ -16,6 +16,11 @@ from app.api.deps import (
     SecDataProviderDep,
     SessionDep,
 )
+from app.chat.ai_sdk_stream import (
+    AI_SDK_STREAM_HEADERS,
+    ChatStreamEvent,
+    encode_ai_sdk_stream,
+)
 from app.chat.answer_schemas import stored_response_kind
 from app.chat.schemas import (
     ChatQuotaStatus,
@@ -30,7 +35,6 @@ from app.chat.schemas import (
     RetryCreate,
 )
 from app.chat.service import MessageCommand, RetryCommand
-from app.chat.sse import SSE_HEADERS, ChatStreamEvent, encode_sse_stream
 from app.chat.structured_repository import SqlStructuredContextRepository
 from app.companies.service import get_or_create_company
 from app.core.config import settings
@@ -330,9 +334,9 @@ async def _stream_response(
             await events.aclose()
 
     return StreamingResponse(
-        encode_sse_stream(prefetched()),
+        encode_ai_sdk_stream(prefetched()),
         media_type="text/event-stream",
-        headers=SSE_HEADERS,
+        headers=AI_SDK_STREAM_HEADERS,
     )
 
 

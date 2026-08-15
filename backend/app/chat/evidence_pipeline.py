@@ -9,6 +9,8 @@ from uuid import UUID
 from loguru import logger
 
 from app.chat.contracts import MarketAnalysisProvider
+from app.chat.graph import PreparedAnswerEvidence
+from app.chat.intents import RetrievalStrategy
 from app.chat.market_analysis_skills import MarketAnalysisSkill
 from app.chat.retrieval import HybridFilingRetriever, RewriteRequest
 from app.chat.schemas import (
@@ -17,7 +19,6 @@ from app.chat.schemas import (
     EvidenceCandidate,
     StructuredContextPack,
 )
-from app.chat.service import PreparedAnswerEvidence
 from app.chat.structured_repository import SqlStructuredContextRepository
 from app.chat.web_search import (
     BoundedWebSearchService,
@@ -27,6 +28,15 @@ from app.chat.web_search import (
 from app.models.company_model import Company
 from app.models.research_model import Filing
 from app.quota.identity import RequestPrincipal
+
+_SECTION_HEADING_HINTS: tuple[tuple[str, str], ...] = (
+    (r"\brisk factor|\brisks?\b|风险", "risk factor"),
+    (r"\bmd&a\b|management'?s discussion|管理层讨论", "management"),
+    (r"\bbusiness\b|business model|主营|业务", "business"),
+    (r"\blegal proceeding|litigation|诉讼", "legal proceeding"),
+    (r"\bproperti|facilit|物业|设施", "propert"),
+    (r"\bcontrols and procedures|internal control|内部控制", "controls"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,12 +56,16 @@ class CompanyResearchEvidencePipeline:
         market_analysis: MarketAnalysisProvider | None = None,
         *,
         now: Callable[[], datetime] | None = None,
+        section_read_limit: int = 4,
     ) -> None:
+        if section_read_limit <= 0:
+            raise ValueError("section_read_limit must be positive")
         self._repository = repository
         self._retriever = retriever
         self._web_search = web_search
         self._market_analysis = market_analysis
         self._now = now or (lambda: datetime.now(UTC))
+        self._section_read_limit = section_read_limit
 
     async def prepare_internal(
         self,
@@ -64,6 +78,7 @@ class CompanyResearchEvidencePipeline:
         summary: str | None,
         locale: str,
         analysis_skills: list[MarketAnalysisSkill] | None = None,
+        retrieval_strategy: RetrievalStrategy = "targeted_search",
     ) -> InternalEvidence:
         if company.id is None:
             raise ValueError("persisted company required")
@@ -98,23 +113,36 @@ class CompanyResearchEvidencePipeline:
             market_gaps.append("MARKET_ANALYSIS_DATA_UNAVAILABLE")
         filing = self._repository.latest_filing(company.id)
         if filing is not None and self._repository.filing_is_indexed(filing.id):
-            retrieval = await self._retriever.retrieve(
-                RewriteRequest(
-                    company_name=company.name,
-                    symbol=company.symbol,
-                    locale=locale,
-                    question=question,
-                    context_labels=context_labels,
-                    history=history,
-                    summary=summary,
-                ),
-                company_id=company.id,
-                filing_id=filing.id,
-            )
-            records.extend(
-                _filing_record(company, filing, chunk, self._now())
-                for chunk in retrieval.chunks
-            )
+            if retrieval_strategy in ("targeted_search", "hybrid"):
+                retrieval = await self._retriever.retrieve(
+                    RewriteRequest(
+                        company_name=company.name,
+                        symbol=company.symbol,
+                        locale=locale,
+                        question=question,
+                        context_labels=context_labels,
+                        history=history,
+                        summary=summary,
+                    ),
+                    company_id=company.id,
+                    filing_id=filing.id,
+                )
+                records.extend(
+                    _filing_record(company, filing, chunk, self._now())
+                    for chunk in retrieval.chunks
+                )
+            if retrieval_strategy in ("section_read", "hybrid"):
+                sections = self._repository.filing_sections(
+                    filing.id,
+                    headings=_section_headings(question, context_labels),
+                    limit=self._section_read_limit,
+                )
+                records.extend(
+                    _section_record(company, filing, section, self._now())
+                    for section in sections
+                )
+                if not sections:
+                    market_gaps.append("FILING_SECTION_TEXT_MISSING")
         gaps = [
             gap.code
             for gap in structured_context.gaps
@@ -221,6 +249,49 @@ def _filing_record(company, filing: Filing, chunk, retrieved_at: datetime):
         candidate=candidate,
         source_text=chunk.text,
     )
+
+
+def _section_record(company, filing: Filing, section, retrieved_at: datetime):
+    """Whole-section evidence for the agent's ``section_read`` strategy.
+
+    The excerpt stays bounded for prompt budget while ``source_text`` keeps the
+    full section so citation binding can quote any part of it.
+    """
+    text = section.text.strip()
+    candidate = EvidenceCandidate(
+        evidence_id=f"filing-section:{section.id}",
+        source_kind="filing",
+        source_id=str(section.id),
+        title=f"{company.symbol} {filing.form} · {section.heading}",
+        source_url=filing.source_url,
+        source_anchor=section.source_anchor,
+        excerpt=text[:2_000],
+        published_at=datetime.combine(filing.filed_at, time.min, tzinfo=UTC),
+        retrieved_at=retrieved_at,
+        source_tier="primary",
+        verification="verified",
+        attributes={
+            "filing_id": str(filing.id),
+            "filing_form": filing.form,
+            "fiscal_period": filing.fiscal_period,
+            "retrieval": "section_read",
+        },
+    )
+    return ApprovedEvidenceRecord(
+        company_id=company.id,
+        candidate=candidate,
+        source_text=text,
+    )
+
+
+def _section_headings(question: str, context_labels: list[str]) -> list[str]:
+    """Filing item headings the question or selected context names explicitly."""
+    haystack = " ".join([question, *context_labels]).lower()
+    return [
+        heading
+        for pattern, heading in _SECTION_HEADING_HINTS
+        if re.search(pattern, haystack)
+    ]
 
 
 def _web_record(page: SelectedWebPage, question: str) -> ApprovedEvidenceRecord:

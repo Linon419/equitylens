@@ -228,7 +228,7 @@ def test_failure_refund_retry_and_immutable_citations(journey: JourneyHarness) -
         headers=headers,
         json={"client_request_id": str(uuid4())},
     )
-    retry_events = parse_sse(retried.text)
+    retry_events = parse_ai_sdk_stream(retried.text)
     before = terminal(retry_events)["citations"]
     replayed = journey.client.get(
         f"/api/v1/conversations/{conversation_id}/messages",
@@ -303,17 +303,28 @@ def send_message(
         json=message_body(request_id, content),
     )
     assert response.status_code == 200
-    return parse_sse(response.text)
+    return parse_ai_sdk_stream(response.text)
 
 
-def parse_sse(value: str) -> list[dict]:
+def parse_ai_sdk_stream(value: str) -> list[dict]:
+    """Decode the AI SDK UI Message Stream back into logical chat events.
+
+    Protocol-only parts (``start``/``finish``/``[DONE]``) are dropped here; the
+    wire format itself is covered by ``tests/chat/test_ai_sdk_stream.py``.
+    """
     events = []
     for block in value.strip().split("\n\n"):
-        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
-        if "event" in lines:
-            events.append(
-                {"kind": lines["event"], "payload": json.loads(lines["data"])}
-            )
+        for line in block.splitlines():
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            part = json.loads(line.removeprefix("data: "))
+            part_type = part.get("type", "")
+            if not part_type.startswith("data-"):
+                continue
+            kind = part_type.removeprefix("data-")
+            if kind == "chat-error":
+                kind = "error"
+            events.append({"kind": kind, "payload": part["data"]})
     return events
 
 

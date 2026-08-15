@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import case, or_
+from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
 from app.filings.mapper import ANNUAL_FILING_FORMS
@@ -13,6 +13,7 @@ from app.models.research_model import (
     CompanyIntelligenceSnapshot,
     EvidenceCitation,
     Filing,
+    FilingSection,
 )
 from app.models.supply_chain_model import (
     GraphEdgeCitation,
@@ -134,6 +135,36 @@ class SqlStructuredContextRepository:
             ).first()
             is not None
         )
+
+    def filing_sections(
+        self,
+        filing_id: UUID,
+        *,
+        headings: list[str] | None = None,
+        limit: int = 4,
+    ) -> list[FilingSection]:
+        """Return whole filing sections in document order.
+
+        Backs the agent's ``section_read`` retrieval strategy, where a summary
+        question needs a section's full narrative rather than ranked passages.
+        ``headings`` filters case-insensitively by substring when the agent
+        named specific items.
+        """
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        statement = select(FilingSection).where(FilingSection.filing_id == filing_id)
+        terms = [term.strip().lower() for term in (headings or []) if term.strip()]
+        if terms:
+            statement = statement.where(
+                or_(
+                    *[
+                        func.lower(FilingSection.heading).contains(term)
+                        for term in terms
+                    ]
+                )
+            )
+        statement = statement.order_by(FilingSection.ordinal).limit(limit)
+        return list(self._session.exec(statement).all())
 
     def latest_graph(self, company_id: int) -> SupplyChainGraphSnapshot | None:
         return self._session.exec(
