@@ -4,30 +4,6 @@ import type {
   ChatMessagePage,
 } from "@/lib/chat/types";
 
-export async function requestStream(
-  path: string,
-  body: string,
-  signal: AbortSignal,
-) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const response = await fetch(path, {
-        method: "POST",
-        headers: { accept: "text/event-stream", "content-type": "application/json" },
-        body,
-        signal,
-      });
-      if (response.status >= 500 && attempt === 0) continue;
-      if (!response.ok) throw await requestError(response);
-      if (!response.body) throw new ChatRequestError("CHAT_STREAM_EMPTY");
-      return response;
-    } catch (error) {
-      if (isAbort(error) || error instanceof ChatRequestError || attempt > 0) throw error;
-    }
-  }
-  throw new ChatRequestError("CHAT_STREAM_INTERRUPTED");
-}
-
 export function getMessagePage(
   id: string,
   cursor?: string | null,

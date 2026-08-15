@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import type {
-  ChatLocale,
-  ChatMessage,
-  SelectedChatContext,
-} from "@/lib/chat/types";
+import type { ChatLocale, SelectedChatContext } from "@/lib/chat/types";
+import {
+  liveCitations,
+  liveSections,
+  liveStage,
+  messageText,
+  type ResearchUIMessage,
+} from "@/lib/chat/ui-messages";
 import type { CompanyChatCopy } from "../copy";
 import { AnswerSections } from "./answer-sections";
 import { ContextChips } from "./context-chips";
@@ -50,7 +53,7 @@ export function ChatWorkbench({
     ) {
       messageEnd.current.scrollIntoView({ block: "end" });
     }
-  }, [chat.live, chat.messages.length, chat.streaming]);
+  }, [chat.messages, chat.streaming]);
 
   useEffect(() => {
     if (!open || !pendingContext) return;
@@ -94,12 +97,11 @@ export function ChatWorkbench({
   const quotaEmpty = chat.quota?.remaining === 0;
   const composerDisabled =
     chat.loading || chat.streaming || !chat.selectedConversation || quotaEmpty;
-  const liveUserId = chat.live?.userMessageId;
-  const liveUser = liveUserId
-    ? chat.messages.find((message) => message.id === liveUserId) ?? null
-    : null;
-  const threadMessages = liveUserId
-    ? chat.messages.filter((message) => message.id !== liveUserId)
+  const tail = chat.messages.at(-1) ?? null;
+  const liveAssistant =
+    chat.streaming && tail?.role === "assistant" ? tail : null;
+  const threadMessages = liveAssistant
+    ? chat.messages.slice(0, -1)
     : chat.messages;
 
   function submit() {
@@ -198,25 +200,24 @@ export function ChatWorkbench({
             onRetry={() => void chat.retry(message.id)}
           />
         ))}
-        {liveUser ? (
-          <MessageBubble copy={copy} message={liveUser} onRetry={() => undefined} />
-        ) : null}
-        {chat.live ? (
+        {chat.streaming ? (
           <article className="chat-message chat-message--assistant chat-message--live">
             <MessageIdentity label={copy.agent} role="assistant" />
             <div className="chat-message__body">
-            {chat.live.stage ? (
+            {liveAssistant && liveStage(liveAssistant) ? (
               <p aria-live="polite" className="chat-message__stage">
-                {copy.stages[chat.live.stage]}
+                {copy.stages[liveStage(liveAssistant)!]}
               </p>
             ) : (
               <p aria-live="polite" className="chat-message__stage">{copy.sending}</p>
             )}
-            <AnswerSections
-              citations={chat.live.citations}
-              copy={copy}
-              sections={chat.live.sections}
-            />
+            {liveAssistant ? (
+              <AnswerSections
+                citations={liveCitations(liveAssistant)}
+                copy={copy}
+                sections={liveSections(liveAssistant)}
+              />
+            ) : null}
             </div>
           </article>
         ) : null}
@@ -281,36 +282,39 @@ function MessageBubble({
   onRetry,
 }: {
   copy: CompanyChatCopy;
-  message: ChatMessage;
+  message: ResearchUIMessage;
   onRetry: () => void;
 }) {
+  const metadata = message.metadata ?? {};
   if (message.role === "user") {
     return (
       <article className="chat-message chat-message--user">
         <MessageIdentity label={copy.you} role="user" />
-        <div className="chat-message__body"><p>{message.content}</p></div>
+        <div className="chat-message__body">
+          <p>{messageText(message) || metadata.content}</p>
+        </div>
       </article>
     );
   }
-  if (message.state === "failed") {
+  if (metadata.state === "failed") {
     return (
       <article className="chat-message chat-message--assistant chat-message--failed">
         <MessageIdentity label={copy.agent} role="assistant" />
         <div className="chat-message__body">
-          <p>{errorCopy(message.error_code, copy)}</p>
+          <p>{errorCopy(metadata.errorCode ?? null, copy)}</p>
           <button type="button" onClick={onRetry}>{copy.retry}</button>
         </div>
       </article>
     );
   }
   if (
-    message.response_kind === "conversation" ||
-    message.response_kind === "clarification"
+    metadata.responseKind === "conversation" ||
+    metadata.responseKind === "clarification"
   ) {
     return (
       <article className="chat-message chat-message--assistant chat-message--plain">
         <MessageIdentity label={copy.agent} role="assistant" />
-        <div className="chat-message__body"><p>{message.content}</p></div>
+        <div className="chat-message__body"><p>{metadata.content}</p></div>
       </article>
     );
   }
@@ -319,10 +323,10 @@ function MessageBubble({
       <MessageIdentity label={copy.agent} role="assistant" />
       <div className="chat-message__body">
         <AnswerSections
-          citations={message.citations}
-          content={message.content}
+          citations={metadata.citations ?? []}
+          content={metadata.content ?? ""}
           copy={copy}
-          coverage={message.evidence_coverage}
+          coverage={metadata.coverage}
         />
       </div>
     </article>

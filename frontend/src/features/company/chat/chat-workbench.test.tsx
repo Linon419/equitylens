@@ -153,12 +153,15 @@ describe("ChatWorkbench", () => {
       chatFetch({
         onMessage() {
           return eventResponse(
-            frame(1, "accepted", acceptedQuota()) +
-              frame(2, "stage", {
-                stage: "route",
-                status_key: "chat.stage.route",
+            frame({ type: "start", messageId: UUIDS.assistant }) +
+              frame({ type: "data-accepted", data: acceptedQuota() }) +
+              frame({
+                type: "data-stage",
+                data: { stage: "route", status_key: "chat.stage.route" },
               }) +
-              frame(3, "complete", plainCompletePayload()),
+              frame({ type: "data-complete", data: plainCompletePayload() }) +
+              frame({ type: "finish" }) +
+              "data: [DONE]\n\n",
           );
         },
       }),
@@ -197,10 +200,7 @@ describe("ChatWorkbench", () => {
           requestBodies.push(body);
           sendAttempts += 1;
           if (sendAttempts === 1) return new Response(null, { status: 503 });
-          return eventResponse(
-            frame(1, "accepted", acceptedQuota()) +
-              frame(2, "complete", completePayload()),
-          );
+          return completedStream();
         },
       }),
     );
@@ -234,19 +234,22 @@ describe("ChatWorkbench", () => {
         onMessage(body, path) {
           bodies.push({ path, body });
           if (path.endsWith("/retry")) {
-            return eventResponse(
-              frame(1, "accepted", acceptedQuota()) +
-                frame(2, "complete", completePayload()),
-            );
+            return completedStream();
           }
           return eventResponse(
-            frame(1, "accepted", acceptedQuota()) +
-              frame(2, "error", {
-                code: "CHAT_ANSWER_FAILED",
-                retryable: true,
-                assistant_message_id: UUIDS.assistant,
-                quota: quota(0, 2),
-              }),
+            frame({ type: "start", messageId: UUIDS.assistant }) +
+              frame({ type: "data-accepted", data: acceptedQuota() }) +
+              frame({
+                type: "data-chat-error",
+                data: {
+                  code: "CHAT_ANSWER_FAILED",
+                  retryable: true,
+                  assistant_message_id: UUIDS.assistant,
+                  quota: quota(0, 2),
+                },
+              }) +
+              frame({ type: "error", errorText: "CHAT_ANSWER_FAILED" }) +
+              "data: [DONE]\n\n",
           );
         },
       }),
@@ -372,10 +375,7 @@ describe("ChatWorkbench", () => {
       chatFetch({
         onMessage(body) {
           requestBody = body;
-          return eventResponse(
-            frame(1, "accepted", acceptedQuota()) +
-              frame(2, "complete", completePayload()),
-          );
+          return completedStream();
         },
       }),
     );
@@ -521,38 +521,62 @@ function answerStream(completed: Promise<void>) {
       start(controller) {
         controller.enqueue(
           encoder.encode(
-            frame(1, "accepted", acceptedQuota()) +
-              frame(2, "stage", {
-                stage: "retrieval",
-                status_key: "chat.stage.retrieval",
+            frame({ type: "start", messageId: UUIDS.assistant }) +
+              frame({ type: "data-accepted", data: acceptedQuota() }) +
+              frame({
+                type: "data-stage",
+                data: { stage: "retrieval", status_key: "chat.stage.retrieval" },
               }) +
-              frame(3, "section", {
-                section: "direct_conclusion",
-                delta: "Margins benefited from services mix.",
+              frame({
+                type: "data-section",
+                id: "direct_conclusion",
+                data: {
+                  section: "direct_conclusion",
+                  text: "Margins benefited from services mix.",
+                },
               }),
           ),
         );
         void completed.then(() => {
           controller.enqueue(
             encoder.encode(
-              frame(4, "citation", citation()) +
-                frame(5, "complete", completePayload()),
+              frame({ type: "data-citation", data: citation() }) +
+                frame({ type: "data-complete", data: completePayload() }) +
+                frame({ type: "finish" }) +
+                "data: [DONE]\n\n",
             ),
           );
           controller.close();
         });
       },
     }),
-    { headers: { "content-type": "text/event-stream" } },
+    { headers: streamHeaders() },
   );
 }
 
 function eventResponse(body: string) {
-  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  return new Response(body, { headers: streamHeaders() });
 }
 
-function frame(id: number, event: string, payload: unknown) {
-  return `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+function streamHeaders() {
+  return {
+    "content-type": "text/event-stream",
+    "x-vercel-ai-ui-message-stream": "v1",
+  };
+}
+
+function frame(part: Record<string, unknown>) {
+  return `data: ${JSON.stringify(part)}\n\n`;
+}
+
+function completedStream() {
+  return eventResponse(
+    frame({ type: "start", messageId: UUIDS.assistant }) +
+      frame({ type: "data-accepted", data: acceptedQuota() }) +
+      frame({ type: "data-complete", data: completePayload() }) +
+      frame({ type: "finish" }) +
+      "data: [DONE]\n\n",
+  );
 }
 
 function conversation() {

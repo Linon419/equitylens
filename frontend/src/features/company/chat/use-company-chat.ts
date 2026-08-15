@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useCallback, useEffect, useState } from "react";
 
-import { parseChatEventStream } from "@/lib/chat/sse";
 import type {
-  ChatContextSelection,
   ChatConversation,
   ChatLocale,
   ChatQuotaStatus,
@@ -12,16 +12,26 @@ import type {
   SelectedChatContext,
 } from "@/lib/chat/types";
 import {
-  ChatRequestError,
+  reconcileTurn,
+  sortChatMessages,
+  toUIMessage,
+  turnOutcome,
+  type ResearchUIMessage,
+} from "@/lib/chat/ui-messages";
+import {
   createRemoteConversation,
   getJson,
   getMessagePage,
   isAbort,
   mutate,
   mutationJson,
-  requestStream,
 } from "./chat-api";
-import { chatStreamReducer, INITIAL_STREAM } from "./chat-state";
+
+export interface ChatErrorState {
+  code: string;
+  retryable: boolean;
+  assistantMessageId: string | null;
+}
 
 export function useCompanyChat({
   locale,
@@ -32,18 +42,102 @@ export function useCompanyChat({
   open: boolean;
   symbol: string;
 }) {
-  const [stream, dispatch] = useReducer(chatStreamReducer, INITIAL_STREAM);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [readiness, setReadiness] = useState<ChatReadiness | null>(null);
   const [contexts, setContexts] = useState<SelectedChatContext[]>([]);
+  const [quota, setQuota] = useState<ChatQuotaStatus | null>(null);
+  const [chatError, setChatError] = useState<ChatErrorState | null>(null);
   const [loading, setLoading] = useState(open);
-  const streamController = useRef<AbortController | null>(null);
+
+  // useChat reads the latest transport at request time, so rebuilding it per
+  // render keeps the closures over the current conversation, locale, and
+  // context chips fresh without any ref bookkeeping.
+  const transport = new DefaultChatTransport<ResearchUIMessage>({
+    fetch: replayingFetch,
+    prepareSendMessagesRequest: ({ trigger, messageId, messages }) => {
+      if (trigger === "regenerate-message" && messageId) {
+        return {
+          api: `/api/research/conversations/${selectedId}/messages/${messageId}/retry`,
+          body: { client_request_id: crypto.randomUUID() },
+        };
+      }
+      const question = [...messages]
+        .reverse()
+        .find((message) => message.role === "user");
+      return {
+        api: `/api/research/conversations/${selectedId}/messages`,
+        body: {
+          client_request_id: crypto.randomUUID(),
+          content: question ? textOf(question) : "",
+          locale,
+          context: contexts.map((item) => item.selection),
+        },
+      };
+    },
+  });
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    status,
+    stop,
+    clearError,
+  } = useChat<ResearchUIMessage>({
+    transport,
+    onData: (part) => {
+      if (
+        part.type === "data-accepted" ||
+        part.type === "data-complete" ||
+        part.type === "data-chat-error"
+      ) {
+        setQuota(part.data.quota);
+      }
+    },
+    onFinish: ({ message }) => {
+      const { accepted, complete, failure } = turnOutcome(message);
+      setMessages((current) => reconcileTurn(current, message));
+      if (failure) {
+        setChatError({
+          code: failure.code,
+          retryable: failure.retryable,
+          assistantMessageId: failure.assistant_message_id,
+        });
+        return;
+      }
+      if (complete) {
+        setChatError(null);
+        return;
+      }
+      // Stream ended without a terminal part: the backend owns the truth, so
+      // reload the page (mirrors the pre-AI SDK interrupted-stream behavior).
+      setChatError({
+        code: "CHAT_STREAM_INTERRUPTED",
+        retryable: false,
+        assistantMessageId: null,
+      });
+      if (accepted && selectedId) {
+        void getMessagePage(selectedId).then((page) => {
+          setNextCursor(page.next_cursor);
+          setMessages(sortChatMessages(page.items).map(toUIMessage));
+        });
+      }
+    },
+    onError: (error) => {
+      setChatError({
+        code: errorCode(error),
+        retryable: false,
+        assistantMessageId: null,
+      });
+    },
+  });
 
   useEffect(() => {
     if (!open) {
-      streamController.current?.abort();
+      stop();
       return;
     }
     const controller = new AbortController();
@@ -56,7 +150,7 @@ export function useCompanyChat({
     });
     return () => {
       controller.abort();
-      streamController.current?.abort();
+      stop();
     };
 
     async function bootstrapHistory(signal: AbortSignal) {
@@ -76,10 +170,14 @@ export function useCompanyChat({
         localStorage.setItem(storageKey(symbol), selected.id);
         const page = await getMessagePage(selected.id, null, signal);
         setNextCursor(page.next_cursor);
-        dispatch({ type: "messages", items: page.items });
+        setMessages(sortChatMessages(page.items).map(toUIMessage));
       } catch (error) {
         if (!isAbort(error)) {
-          dispatch({ type: "transport_error", code: "CHAT_LOAD_FAILED" });
+          setChatError({
+            code: "CHAT_LOAD_FAILED",
+            retryable: false,
+            assistantMessageId: null,
+          });
         }
       }
     }
@@ -93,32 +191,38 @@ export function useCompanyChat({
         ),
       ]);
       if (signal.aborted) return;
-      if (quotaResult.status === "fulfilled") {
-        dispatch({ type: "quota", quota: quotaResult.value });
-      }
+      if (quotaResult.status === "fulfilled") setQuota(quotaResult.value);
       if (readinessResult.status === "fulfilled") {
         setReadiness(readinessResult.value);
       }
     }
-  }, [locale, open, symbol]);
+  }, [locale, open, setMessages, stop, symbol]);
 
-  const selectConversation = useCallback(async (id: string) => {
-    streamController.current?.abort();
-    setLoading(true);
-    try {
-      const page = await getMessagePage(id);
-      setSelectedId(id);
-      setNextCursor(page.next_cursor);
-      localStorage.setItem(storageKey(symbol), id);
-      dispatch({ type: "messages", items: page.items });
-    } catch (error) {
-      if (!isAbort(error)) {
-        dispatch({ type: "transport_error", code: "CHAT_LOAD_FAILED" });
+  const selectConversation = useCallback(
+    async (id: string) => {
+      stop();
+      setLoading(true);
+      setChatError(null);
+      try {
+        setSelectedId(id);
+        localStorage.setItem(storageKey(symbol), id);
+        const page = await getMessagePage(id);
+        setNextCursor(page.next_cursor);
+        setMessages(sortChatMessages(page.items).map(toUIMessage));
+      } catch (error) {
+        if (!isAbort(error)) {
+          setChatError({
+            code: "CHAT_LOAD_FAILED",
+            retryable: false,
+            assistantMessageId: null,
+          });
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol]);
+    },
+    [setMessages, stop, symbol],
+  );
 
   const createConversation = useCallback(async () => {
     setLoading(true);
@@ -128,11 +232,11 @@ export function useCompanyChat({
       setSelectedId(created.id);
       setNextCursor(null);
       localStorage.setItem(storageKey(symbol), created.id);
-      dispatch({ type: "messages", items: [] });
+      setMessages([]);
     } finally {
       setLoading(false);
     }
-  }, [locale, symbol]);
+  }, [locale, setMessages, symbol]);
 
   const renameConversation = useCallback(async (id: string, title: string) => {
     const renamed = await mutationJson<ChatConversation>(
@@ -144,23 +248,28 @@ export function useCompanyChat({
     );
   }, []);
 
-  const archiveConversation = useCallback(async (id: string) => {
-    await mutate(`/api/research/conversations/${id}`, { method: "DELETE" });
-    const remaining = conversations.filter((item) => item.id !== id);
-    setConversations(remaining);
-    if (selectedId === id) {
-      if (remaining[0]) await selectConversation(remaining[0].id);
-      else {
-        setSelectedId(null);
-        setNextCursor(null);
-        dispatch({ type: "messages", items: [] });
+  const archiveConversation = useCallback(
+    async (id: string) => {
+      await mutate(`/api/research/conversations/${id}`, { method: "DELETE" });
+      const remaining = conversations.filter((item) => item.id !== id);
+      setConversations(remaining);
+      if (selectedId === id) {
+        if (remaining[0]) await selectConversation(remaining[0].id);
+        else {
+          setSelectedId(null);
+          setNextCursor(null);
+          setMessages([]);
+        }
       }
-    }
-  }, [conversations, selectConversation, selectedId]);
+    },
+    [conversations, selectConversation, selectedId, setMessages],
+  );
 
   const startFresh = useCallback(async () => {
     if (selectedId) {
-      await mutate(`/api/research/conversations/${selectedId}`, { method: "DELETE" });
+      await mutate(`/api/research/conversations/${selectedId}`, {
+        method: "DELETE",
+      });
     }
     setConversations([]);
     await createConversation();
@@ -170,8 +279,12 @@ export function useCompanyChat({
     if (!selectedId || !nextCursor) return;
     const page = await getMessagePage(selectedId, nextCursor);
     setNextCursor(page.next_cursor);
-    dispatch({ type: "messages", items: page.items, append: true });
-  }, [nextCursor, selectedId]);
+    const older = sortChatMessages(page.items).map(toUIMessage);
+    setMessages((current) => {
+      const known = new Set(current.map((message) => message.id));
+      return [...older.filter((message) => !known.has(message.id)), ...current];
+    });
+  }, [nextCursor, selectedId, setMessages]);
 
   const refreshReadiness = useCallback(async () => {
     try {
@@ -182,75 +295,44 @@ export function useCompanyChat({
       );
     } catch (error) {
       if (!isAbort(error)) {
-        dispatch({ type: "transport_error", code: "CHAT_LOAD_FAILED" });
+        setChatError({
+          code: "CHAT_LOAD_FAILED",
+          retryable: false,
+          assistantMessageId: null,
+        });
       }
     }
   }, [locale, symbol]);
 
-  const runStream = useCallback(async (
-    path: string,
-    body: string,
-    question?: string,
-  ) => {
-    const controller = new AbortController();
-    streamController.current?.abort();
-    streamController.current = controller;
-    dispatch({ type: "start" });
-    let accepted = false;
-    let terminal = false;
-    try {
-      const response = await requestStream(path, body, controller.signal);
-      for await (const event of parseChatEventStream(response.body!, controller.signal)) {
-        accepted ||= event.kind === "accepted";
-        terminal ||= event.kind === "complete" || event.kind === "error";
-        dispatch({ type: "event", event, question, locale });
-      }
-      if (accepted && !terminal && selectedId) {
-        const page = await getMessagePage(selectedId, null, controller.signal);
-        setNextCursor(page.next_cursor);
-        dispatch({ type: "messages", items: page.items });
-      } else if (!terminal) {
-        dispatch({ type: "transport_error", code: "CHAT_STREAM_INTERRUPTED" });
-      }
-    } catch (error) {
-      if (!isAbort(error)) {
-        dispatch({
-          type: "transport_error",
-          code: error instanceof ChatRequestError
-            ? error.code
-            : "CHAT_STREAM_INTERRUPTED",
-        });
-      }
-    } finally {
-      if (streamController.current === controller) streamController.current = null;
-    }
-  }, [locale, selectedId]);
+  const streaming = status === "submitted" || status === "streaming";
 
-  const send = useCallback(async (content: string) => {
-    if (!selectedId || stream.streaming) return;
-    const body = JSON.stringify({
-      client_request_id: crypto.randomUUID(),
-      content,
-      locale,
-      context: contexts.map(
-        (item) => item.selection satisfies ChatContextSelection,
-      ),
-    });
-    setContexts([]);
-    await runStream(
-      `/api/research/conversations/${selectedId}/messages`,
-      body,
-      content,
-    );
-  }, [contexts, locale, runStream, selectedId, stream.streaming]);
+  const send = useCallback(
+    async (content: string) => {
+      if (!selectedId || streaming) return;
+      setChatError(null);
+      clearError();
+      // The request is prepared against the transport from this render, which
+      // still sees the selected context chips; clear them afterwards.
+      const sent = sendMessage({
+        role: "user",
+        parts: [{ type: "text", text: content }],
+        metadata: { state: "completed", createdAt: new Date().toISOString() },
+      });
+      setContexts([]);
+      await sent;
+    },
+    [clearError, selectedId, sendMessage, streaming],
+  );
 
-  const retry = useCallback(async (assistantMessageId: string) => {
-    if (!selectedId || stream.streaming) return;
-    await runStream(
-      `/api/research/conversations/${selectedId}/messages/${assistantMessageId}/retry`,
-      JSON.stringify({ client_request_id: crypto.randomUUID() }),
-    );
-  }, [runStream, selectedId, stream.streaming]);
+  const retry = useCallback(
+    async (assistantMessageId: string) => {
+      if (!selectedId || streaming) return;
+      setChatError(null);
+      clearError();
+      await regenerate({ messageId: assistantMessageId });
+    },
+    [clearError, regenerate, selectedId, streaming],
+  );
 
   const addContext = useCallback((context: SelectedChatContext) => {
     setContexts((current) =>
@@ -261,16 +343,18 @@ export function useCompanyChat({
   }, []);
 
   return {
-    ...stream,
     addContext,
     archiveConversation,
     clearContexts: () => setContexts([]),
     contexts,
     conversations,
     createConversation,
-    loadMore,
+    error: chatError,
     loading,
+    loadMore,
+    messages,
     nextCursor,
+    quota,
     readiness,
     refreshReadiness,
     removeContext: (key: string) =>
@@ -283,7 +367,42 @@ export function useCompanyChat({
     selectConversation,
     send,
     startFresh,
+    streaming,
   };
+}
+
+/**
+ * Backend answers are idempotent per client_request_id, so one transparent
+ * replay of a 5xx keeps the original request UUID (same as the old transport).
+ */
+async function replayingFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const response = await fetch(input, init);
+  if (response.status >= 500) {
+    return fetch(input, init);
+  }
+  return response;
+}
+
+function textOf(message: ResearchUIMessage): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof Error) {
+    try {
+      const parsed = JSON.parse(error.message) as { code?: string };
+      if (parsed?.code) return parsed.code;
+    } catch {
+      // fall through to the generic code
+    }
+  }
+  return "CHAT_STREAM_INTERRUPTED";
 }
 
 function storageKey(symbol: string) {

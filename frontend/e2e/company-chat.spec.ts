@@ -235,10 +235,15 @@ async function postMessage(
 }
 
 function ssePayload(body: string, kind: string) {
-  const block = body.split("\n\n").find((item) => item.includes(`event: ${kind}\n`));
-  const data = block?.split("\n").find((line) => line.startsWith("data: "))?.slice(6);
-  if (!data) throw new Error(`Missing ${kind} SSE event`);
-  return JSON.parse(data);
+  // AI SDK UI Message Stream: each frame is `data: {"type":"data-<kind>",...}`.
+  for (const block of body.split("\n\n")) {
+    for (const line of block.split("\n")) {
+      if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+      const part = JSON.parse(line.slice(6)) as { type: string; data?: unknown };
+      if (part.type === `data-${kind}`) return part.data as never;
+    }
+  }
+  throw new Error(`Missing ${kind} stream part`);
 }
 
 async function generateAppleGraph(page: Page) {

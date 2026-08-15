@@ -155,6 +155,7 @@ async function copyUpstreamResponse(upstream: Response): Promise<NextResponse> {
     "content-type",
     "cache-control",
     "x-accel-buffering",
+    "x-vercel-ai-ui-message-stream",
     "retry-after",
   ] as const) {
     const value = upstream.headers.get(name);
