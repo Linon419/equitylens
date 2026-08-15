@@ -150,7 +150,7 @@ test("desktop chat is visible by default and fits below the app header", async (
   const dialog = page.getByRole("dialog", { name: "Ask EquityLens" });
   await expect(dialog).toBeVisible();
   const box = await dialog.boundingBox();
-  expect(box?.y).toBe(82);
+  expect(box?.y).toBe(76);
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(900);
   await expect(dialog.getByRole("textbox", { name: "Research question" })).toBeEnabled();
 });

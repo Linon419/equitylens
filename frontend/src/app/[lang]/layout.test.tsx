@@ -5,7 +5,7 @@ import { generateMetadata } from "./layout";
 vi.mock("next/font/google", () => ({
   IBM_Plex_Mono: () => ({ variable: "font-mono" }),
   IBM_Plex_Sans: () => ({ variable: "font-body" }),
-  Newsreader: () => ({ variable: "font-display" }),
+  Archivo: () => ({ variable: "font-display" }),
 }));
 
 vi.mock("next/navigation", () => ({

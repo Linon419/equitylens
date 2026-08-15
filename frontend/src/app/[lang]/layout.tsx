@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
+import { Archivo, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { notFound } from "next/navigation";
 
 import { getDictionary } from "@/dictionaries";
@@ -11,7 +11,9 @@ const bodyFont = IBM_Plex_Sans({
   subsets: ["latin"],
   variable: "--font-body",
 });
-const displayFont = Newsreader({
+// Variable width axis: condensed for ledger headlines, expanded for the wordmark.
+const displayFont = Archivo({
+  axes: ["wdth"],
   subsets: ["latin"],
   variable: "--font-display",
 });
