@@ -78,7 +78,7 @@ describe("AppShell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/en-US"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/en-US/dashboard"));
     expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
     const settings = screen.getByRole("link", { name: "Settings" });
     expect(settings).toBeVisible();

@@ -36,7 +36,7 @@ export function AppShell({
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      router.replace(`/${locale}`);
+      router.replace(`/${locale}/dashboard`);
     }
   }
 

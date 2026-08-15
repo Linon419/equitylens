@@ -64,7 +64,7 @@ test("signs in, refreshes, changes locale, and signs out", async ({
     .toBe("zh-CN");
 
   await page.getByRole("button", { name: "退出登录" }).click();
-  await expect(page).toHaveURL(/\/zh-CN$/);
+  await expect(page).toHaveURL(/\/zh-CN\/dashboard$/);
 });
 
 test("redirects a signed-out user from a protected route", async ({
