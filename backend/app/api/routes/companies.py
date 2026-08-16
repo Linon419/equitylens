@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 
@@ -8,6 +9,7 @@ from app.api.deps import (
     JobBackendDep,
     MarketDataProviderDep,
     QuotaRepositoryDep,
+    ReverseEdgeVerifierDep,
     SecDataProviderDep,
     SessionDep,
     SupplyChainGraphServiceDep,
@@ -18,6 +20,7 @@ from app.companies.schemas import (
 )
 from app.companies.service import get_or_create_company, search_companies
 from app.core.config import settings
+from app.core.errors import DomainError
 from app.filings.mapper import latest_10k
 from app.financials.schemas import FinancialsResponse
 from app.financials.service import get_financials
@@ -29,12 +32,19 @@ from app.jobs.service import (
 )
 from app.market_data.schemas import MarketResponse
 from app.market_data.service import get_market_snapshot, refresh_company_profile
+from app.models.supply_chain_model import (
+    GraphEdgeCitation,
+    GraphOfficialSource,
+    SupplyChainGraphEdge,
+)
 from app.research.schemas import IntelligenceResponse
 from app.research.service import get_public_intelligence
+from app.supply_chain.repository import SqlSupplyChainGraphRepository
 from app.supply_chain.schemas import (
     GraphRefreshRequest,
     GraphRefreshResponse,
     PublicSupplyChainGraph,
+    ReverseVerificationResponse,
 )
 
 router = APIRouter(prefix="/companies")
@@ -123,6 +133,57 @@ async def get_supply_chain_graph(
         evidence=set(evidence.split(",")),
         limit=limit,
     )
+
+
+@router.post(
+    "/{symbol}/supply-chain-graph/edges/{edge_id}/reverse-verify",
+    response_model=ReverseVerificationResponse,
+)
+async def reverse_verify_supply_chain_edge(
+    symbol: str,
+    edge_id: UUID,
+    session: SessionDep,
+    principal: AgentPrincipal,
+    verifier: ReverseEdgeVerifierDep,
+    sec_provider: SecDataProviderDep,
+) -> ReverseVerificationResponse:
+    """Corroborate one edge from the seller's own customer-concentration
+    disclosure. Deterministic and LLM-free, so it costs no agent quota."""
+    del principal
+    company = await get_or_create_company(session, sec_provider, symbol)
+    if company.id is None:
+        raise DomainError("COMPANY_NOT_FOUND", 404)
+    snapshot = SqlSupplyChainGraphRepository(session).latest_public(company.id)
+    if snapshot is None:
+        raise DomainError("GRAPH_NOT_FOUND", 404)
+    try:
+        result = await verifier.verify(snapshot_id=snapshot.id, edge_id=edge_id)
+    except LookupError as error:
+        raise DomainError("SUPPLY_CHAIN_EDGE_NOT_FOUND", 404) from error
+    edge = session.get(SupplyChainGraphEdge, result.edge_id)
+    return ReverseVerificationResponse(
+        status=result.status,
+        edge_id=result.edge_id,
+        evidence_status=edge.evidence_status if edge else "potential",
+        seller_symbol=result.seller_symbol,
+        excerpt=result.disclosure.excerpt if result.disclosure else None,
+        source_url=_verified_source_url(session, snapshot.id, result.citation_id),
+        disclosed_percent=(
+            str(result.disclosure.percent)
+            if result.disclosure and result.disclosure.percent is not None
+            else None
+        ),
+    )
+
+
+def _verified_source_url(session, snapshot_id, citation_id) -> str | None:
+    if citation_id is None:
+        return None
+    citation = session.get(GraphEdgeCitation, citation_id)
+    if citation is None:
+        return None
+    source = session.get(GraphOfficialSource, citation.source_id)
+    return source.canonical_url if source else None
 
 
 @router.post("/{symbol}/sync", response_model=SyncResponse)

@@ -75,6 +75,24 @@ export function useSupplyChainResearch({
     return next;
   }, [language, symbol, updateQuota]);
 
+  /**
+   * Corroborate one potential edge against the seller's own SEC filing.
+   * Deterministic and quota-free on the backend, so the only cost is the
+   * round trip; the graph is reloaded so an upgraded edge restyles itself.
+   */
+  const verifyEdge = useCallback(async (edgeId: string) => {
+    const response = await fetch(
+      `/api/research/companies/${symbol}/supply-chain-graph/edges/${edgeId}/reverse-verify`,
+      { method: "POST", headers: { "content-type": "application/json" } },
+    );
+    if (!response.ok) throw new Error("reverse verification failed");
+    const outcome = (await response.json()) as { status: string };
+    if (outcome.status === "upgraded" || outcome.status === "corroborated") {
+      await reloadGraph();
+    }
+    return outcome.status;
+  }, [reloadGraph, symbol]);
+
   const reloadQuota = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch("/api/research/agent-quota", {
       cache: "no-store",
@@ -212,6 +230,7 @@ export function useSupplyChainResearch({
     requestError,
     retryGraph,
     startGraph,
+    verifyEdge,
   };
 }
 

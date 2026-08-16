@@ -340,3 +340,82 @@ function renderGraph(
     />,
   );
 }
+
+describe("reverse verification", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("offers a counterparty check on potential edges and reports the outcome", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input, init) => {
+        const path = String(input);
+        if (path.includes("/reverse-verify")) {
+          expect(init?.method).toBe("POST");
+          return Response.json({
+            status: "no_disclosure",
+            edge_id: "33000000-0000-4000-8000-000000000005",
+            evidence_status: "potential",
+            seller_symbol: "TSM",
+            excerpt: null,
+            source_url: null,
+            disclosed_percent: null,
+          });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      },
+    );
+
+    renderGraph({ graph: supplyChainGraphFixture });
+
+    await user.click(screen.getByRole("button", { name: "Relationship list" }));
+    await user.click(
+      screen.getByLabelText(companyPageCopy.en.graph.potentialToggle),
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: /Potential relationship/i })[0],
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: companyPageCopy.en.graph.reverseVerify,
+      }),
+    );
+
+    expect(
+      await screen.findByText(companyPageCopy.en.graph.reverseVerifyNoDisclosure),
+    ).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /\/companies\/AAPL\/supply-chain-graph\/edges\/[0-9a-f-]+\/reverse-verify$/,
+      ),
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("hides the check on already verified relationships", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      throw new Error("no request expected");
+    });
+
+    renderGraph({ graph: supplyChainGraphFixture });
+
+    await user.click(screen.getByRole("button", { name: "Relationship list" }));
+    await user.click(
+      screen.getAllByRole("button", { name: /Verified relationship/i })[0],
+    );
+
+    expect(
+      await screen.findByRole("heading", {
+        name: companyPageCopy.en.graph.sources,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: companyPageCopy.en.graph.reverseVerify,
+      }),
+    ).toBeNull();
+  });
+});

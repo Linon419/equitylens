@@ -38,6 +38,10 @@ describe("research BFF route", () => {
     ["GET", "chat-quota"],
     ["POST", "companies/AAPL/sync"],
     ["POST", "companies/AAPL/supply-chain-graph/sync"],
+    [
+      "POST",
+      "companies/AAPL/supply-chain-graph/edges/33333333-3333-4333-8333-333333333333/reverse-verify",
+    ],
     ["POST", "jobs/11111111-1111-4111-8111-111111111111/retry"],
     ["POST", "watchlist/AAPL"],
     ["POST", "companies/AAPL/chat-index/sync"],
@@ -61,6 +65,8 @@ describe("research BFF route", () => {
     ["GET", "../auth/me"],
     ["GET", "%2e%2e/auth/me"],
     ["DELETE", "companies/AAPL/supply-chain-graph"],
+    ["POST", "companies/AAPL/supply-chain-graph/edges/not-a-uuid/reverse-verify"],
+    ["GET", "companies/AAPL/supply-chain-graph/edges/33333333-3333-4333-8333-333333333333/reverse-verify"],
   ])("blocks %s %s", (method, path) => {
     expect(isAllowedResearchRequest(method, path)).toBe(false);
   });

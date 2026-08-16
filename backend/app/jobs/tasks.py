@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
+from loguru import logger
 from rq import Retry
 from sqlmodel import Session, select
 
@@ -49,6 +50,7 @@ from app.supply_chain.repository import (
     GraphPublicationError,
     SqlSupplyChainGraphRepository,
 )
+from app.supply_chain.reverse_verification import verify_snapshot_edges
 from app.supply_chain.source_policy import PinnedDnsTransport, PinningHostResolver
 from app.supply_chain.validator import validate_for_publication
 
@@ -75,6 +77,15 @@ def run_supply_chain_graph(job_id: str) -> Retry | None:
     return None
 
 
+def run_reverse_verification(snapshot_id: str) -> Retry | None:
+    """Corroborate a published snapshot's potential edges from seller filings."""
+    try:
+        asyncio.run(_run_reverse_verification(UUID(snapshot_id)))
+    except Exception:
+        logger.warning("Reverse verification sweep failed for {}", snapshot_id)
+    return None
+
+
 def run_filing_index(job_id: str) -> Retry | None:
     try:
         asyncio.run(_run_filing_index_pipeline(UUID(job_id)))
@@ -96,7 +107,35 @@ async def _run_pipeline(job_id: UUID) -> None:
 
 async def _run_graph_pipeline(job_id: UUID) -> None:
     async with graph_pipeline_context(job_id) as pipeline:
-        await pipeline.run(job_id)
+        snapshot = await pipeline.run(job_id)
+    # The graph is public at this point, so the sweep never delays first paint.
+    # A resumed job that short-circuits returns no snapshot; nothing to sweep.
+    if snapshot is None:
+        return
+    # Failures here leave edges `potential` rather than failing the graph job.
+    try:
+        await _run_reverse_verification(snapshot.id)
+    except Exception:
+        logger.warning("Reverse verification skipped for snapshot {}", snapshot.id)
+
+
+async def _run_reverse_verification(snapshot_id: UUID) -> None:
+    with Session(engine) as session:
+        async with httpx.AsyncClient(
+            timeout=30,
+            follow_redirects=False,
+        ) as sec_client:
+            sec = SecClient(
+                sec_client,
+                settings.SEC_USER_AGENT,
+                max_filing_bytes=settings.MAX_FILING_BYTES,
+            )
+            await verify_snapshot_edges(
+                session,
+                sec,
+                snapshot_id=snapshot_id,
+                pace_seconds=settings.REVERSE_VERIFICATION_PACE_SECONDS,
+            )
 
 
 async def _run_filing_index_pipeline(job_id: UUID) -> None:

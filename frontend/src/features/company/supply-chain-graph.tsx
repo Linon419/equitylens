@@ -72,6 +72,7 @@ export function SupplyChainGraph({
     requestError,
     retryGraph,
     startGraph,
+    verifyEdge,
   } = useSupplyChainResearch({ initialGraph, initialQuota, locale, onQuotaChange, symbol });
   const [selection, setSelection] = useState<Selection>(null);
   const [showPotential, setShowPotential] = useState(false);
@@ -254,6 +255,7 @@ export function SupplyChainGraph({
                 onAskContext={onAskContext}
                 onCenterCompany={(nextSymbol) => void centerCompany(nextSymbol)}
                 onClose={closeInspector}
+                onVerifyEdge={verifyEdge}
                 selection={selectedNode ? { type: "node", value: selectedNode } : { type: "edge", value: selectedEdge! }}
                 snapshotId={graph.snapshot.id}
                 sources={graph.sources}

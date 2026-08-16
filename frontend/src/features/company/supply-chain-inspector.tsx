@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+
 import type { CompanyPageCopy } from "./copy";
 import type { SelectedChatContext } from "@/lib/chat/types";
 import type {
@@ -18,6 +22,7 @@ export function SupplyChainInspector({
   onAskContext,
   onCenterCompany,
   onClose,
+  onVerifyEdge,
   selection,
   snapshotId,
   sources,
@@ -29,6 +34,7 @@ export function SupplyChainInspector({
   onAskContext?: (context: SelectedChatContext) => void;
   onCenterCompany: (symbol: string) => void;
   onClose: () => void;
+  onVerifyEdge?: (edgeId: string) => Promise<string>;
   selection: InspectorSelection;
   snapshotId?: string;
   sources: SupplyChainSource[];
@@ -58,6 +64,7 @@ export function SupplyChainInspector({
           locale={locale}
           nodes={nodes}
           onAskContext={onAskContext}
+          onVerifyEdge={onVerifyEdge}
           snapshotId={snapshotId}
           sourceById={sourceById}
         />
@@ -137,6 +144,7 @@ function EdgeEvidence({
   locale,
   nodes,
   onAskContext,
+  onVerifyEdge,
   snapshotId,
   sourceById,
 }: {
@@ -145,6 +153,7 @@ function EdgeEvidence({
   locale: string;
   nodes: SupplyChainGraphNode[];
   onAskContext?: (context: SelectedChatContext) => void;
+  onVerifyEdge?: (edgeId: string) => Promise<string>;
   snapshotId?: string;
   sourceById: Map<string, SupplyChainSource>;
 }) {
@@ -176,6 +185,9 @@ function EdgeEvidence({
         >
           {copy.askRelationship} ↗
         </button>
+      ) : null}
+      {edge.evidence_status === "potential" && onVerifyEdge ? (
+        <ReverseVerifyControl copy={copy} edgeId={edge.id} onVerify={onVerifyEdge} />
       ) : null}
       <h4>{copy.sources}</h4>
       <div className="supply-chain-inspector__sources">
@@ -220,4 +232,59 @@ function humanizePredicate(value: string) {
 
 function formatDate(value: string, locale: string) {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
+}
+
+
+/**
+ * Reverse triangulation control. Disclosure duty is asymmetric: the seller
+ * must report customers above 10% of revenue, so its filing can confirm an
+ * edge the buyer's filings only imply.
+ */
+function ReverseVerifyControl({
+  copy,
+  edgeId,
+  onVerify,
+}: {
+  copy: CompanyPageCopy["graph"];
+  edgeId: string;
+  onVerify: (edgeId: string) => Promise<string>;
+}) {
+  const [pending, setPending] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+
+  async function verify() {
+    setPending(true);
+    setOutcome(null);
+    try {
+      setOutcome(await onVerify(edgeId));
+    } catch {
+      setOutcome("error");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="supply-chain-inspector__verify">
+      <button disabled={pending} onClick={() => void verify()} type="button">
+        {pending ? copy.reverseVerifyPending : copy.reverseVerify}
+      </button>
+      <p>{outcome ? reverseVerifyMessage(outcome, copy) : copy.reverseVerifyHint}</p>
+    </div>
+  );
+}
+
+function reverseVerifyMessage(
+  status: string,
+  copy: CompanyPageCopy["graph"],
+): string {
+  const messages: Record<string, string> = {
+    upgraded: copy.reverseVerifyUpgraded,
+    corroborated: copy.reverseVerifyUpgraded,
+    no_disclosure: copy.reverseVerifyNoDisclosure,
+    not_public: copy.reverseVerifyNotPublic,
+    filing_unavailable: copy.reverseVerifyUnavailable,
+    unsupported_edge: copy.reverseVerifyUnsupported,
+  };
+  return messages[status] ?? copy.reverseVerifyUnavailable;
 }

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 import pytest
 from fastapi import Header
@@ -17,6 +18,7 @@ from app.api.deps import (
     get_db,
     get_job_backend,
     get_market_data_provider,
+    get_reverse_edge_verifier,
     get_sec_data_provider,
     get_supply_chain_graph_service,
 )
@@ -28,6 +30,7 @@ from app.main import create_app
 from app.models.user_model import User
 from app.providers.market import CompanyProfile, QuoteSnapshot, SymbolMatch
 from app.providers.sec import CompanyReference
+from app.supply_chain.reverse_verification import ReverseVerificationResult
 
 
 @dataclass
@@ -190,12 +193,33 @@ class FakeSupplyChainGraphService:
 
 
 @dataclass
+class FakeReverseVerifier:
+    """Deterministic stand-in for ReverseEdgeVerifier in API tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.result = ReverseVerificationResult(
+            status="upgraded",
+            edge_id=UUID(int=7),
+            seller_symbol="TSM",
+        )
+        self.error: Exception | None = None
+
+    async def verify(self, *, snapshot_id, edge_id):
+        self.calls.append({"snapshot_id": snapshot_id, "edge_id": edge_id})
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+@dataclass
 class Phase2ApiHarness:
     client: TestClient
     market: FakeMarketProvider
     sec: FakeSecProvider
     jobs: FakeJobBackend
     graphs: FakeSupplyChainGraphService
+    verifier: FakeReverseVerifier
     engine: object
 
 
@@ -211,6 +235,7 @@ def phase_2_api() -> Generator[Phase2ApiHarness, None, None]:
     sec = FakeSecProvider()
     jobs = FakeJobBackend()
     graphs = FakeSupplyChainGraphService()
+    verifier = FakeReverseVerifier()
     app = create_app()
 
     def override_db() -> Generator[Session, None, None]:
@@ -232,6 +257,7 @@ def phase_2_api() -> Generator[Phase2ApiHarness, None, None]:
     app.dependency_overrides[get_sec_data_provider] = lambda: sec
     app.dependency_overrides[get_job_backend] = lambda: jobs
     app.dependency_overrides[get_supply_chain_graph_service] = lambda: graphs
+    app.dependency_overrides[get_reverse_edge_verifier] = lambda: verifier
     app.dependency_overrides[get_current_user] = override_current_user
 
     with TestClient(app) as client:
@@ -241,5 +267,6 @@ def phase_2_api() -> Generator[Phase2ApiHarness, None, None]:
             sec=sec,
             jobs=jobs,
             graphs=graphs,
+            verifier=verifier,
             engine=engine,
         )

@@ -103,6 +103,7 @@ from app.supply_chain.pipeline import (
     SupplyChainPipelineServices,
 )
 from app.supply_chain.repository import SqlSupplyChainGraphRepository
+from app.supply_chain.reverse_verification import ReverseEdgeVerifier
 from app.supply_chain.service import SupplyChainGraphService
 from app.supply_chain.source_policy import PinnedDnsTransport, PinningHostResolver
 from app.supply_chain.validator import validate_for_publication
@@ -476,6 +477,23 @@ def get_supply_chain_graph_service(
 SupplyChainGraphServiceDep = Annotated[
     SupplyChainGraphService,
     Depends(get_supply_chain_graph_service),
+]
+
+
+def get_reverse_edge_verifier(
+    session: SessionDep,
+    sec_provider: SecDataProviderDep,
+) -> ReverseEdgeVerifier:
+    return ReverseEdgeVerifier(
+        session,
+        sec_provider,
+        max_filing_bytes=settings.MAX_FILING_BYTES,
+    )
+
+
+ReverseEdgeVerifierDep = Annotated[
+    ReverseEdgeVerifier,
+    Depends(get_reverse_edge_verifier),
 ]
 
 

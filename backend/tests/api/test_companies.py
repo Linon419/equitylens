@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
-from uuid import UUID
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 from sqlmodel import Session, select
 
@@ -12,6 +13,8 @@ from app.models.research_model import (
 )
 from app.models.supply_chain_model import SupplyChainGraphSnapshot
 from app.quota.identity import sign_guest_assertion
+from app.supply_chain.reverse_evidence import ConcentrationDisclosure
+from app.supply_chain.reverse_verification import ReverseVerificationResult
 
 GRAPH_GUEST = "33333333-3333-4333-8333-333333333333"
 
@@ -323,3 +326,124 @@ def test_supply_chain_graph_sync_shares_active_job_across_guests(
     assert second.json()["status"] == "active_job"
     assert second.json()["job"]["id"] == first.json()["job"]["id"]
     assert second.json()["quota"]["used"] == 0
+
+
+def seed_public_graph(phase_2_api) -> UUID:
+    """Persist a minimal published snapshot so latest_public() resolves."""
+    phase_2_api.client.get("/api/v1/companies/AAPL")
+    with Session(phase_2_api.engine) as session:
+        company = session.exec(select(Company).where(Company.symbol == "AAPL")).one()
+        snapshot = SupplyChainGraphSnapshot(
+            company_id=company.id,
+            status="completed",
+            schema_version="supply-chain-graph.v1",
+            prompt_version="supply-chain-graph.2026-07-14",
+            model_id="gpt-5-mini",
+            source_fingerprint="e" * 64,
+            content_en={},
+            content_zh={},
+            evidence_coverage="complete",
+            generated_at=datetime.now(UTC),
+            verified_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC),
+        )
+        session.add(snapshot)
+        session.commit()
+        session.refresh(snapshot)
+        return snapshot.id
+
+
+def test_reverse_verify_upgrades_edge_and_returns_disclosure(phase_2_api) -> None:
+    snapshot_id = seed_public_graph(phase_2_api)
+    edge_id = uuid4()
+    phase_2_api.verifier.result = ReverseVerificationResult(
+        status="upgraded",
+        edge_id=edge_id,
+        seller_symbol="TSM",
+        disclosure=ConcentrationDisclosure(
+            excerpt="Sales to Apple Inc. represented 24% of net revenue.",
+            heading="Item 3.D Risk Factors",
+            source_anchor="item-3d",
+            percent=Decimal("24"),
+            named_buyer=True,
+        ),
+    )
+
+    response = phase_2_api.client.post(
+        f"/api/v1/companies/AAPL/supply-chain-graph/edges/{edge_id}/reverse-verify",
+        headers=graph_headers(),
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "upgraded"
+    assert payload["seller_symbol"] == "TSM"
+    assert payload["disclosed_percent"] == "24"
+    assert "Apple Inc." in payload["excerpt"]
+    assert phase_2_api.verifier.calls[-1]["snapshot_id"] == snapshot_id
+    assert phase_2_api.verifier.calls[-1]["edge_id"] == edge_id
+
+
+def test_reverse_verify_reports_absent_disclosure_without_evidence(
+    phase_2_api,
+) -> None:
+    seed_public_graph(phase_2_api)
+    edge_id = uuid4()
+    phase_2_api.verifier.result = ReverseVerificationResult(
+        status="no_disclosure",
+        edge_id=edge_id,
+        seller_symbol="TSM",
+    )
+
+    response = phase_2_api.client.post(
+        f"/api/v1/companies/AAPL/supply-chain-graph/edges/{edge_id}/reverse-verify",
+        headers=graph_headers(),
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "no_disclosure"
+    assert payload["excerpt"] is None
+    assert payload["source_url"] is None
+
+
+def test_reverse_verify_requires_a_published_graph(phase_2_api) -> None:
+    phase_2_api.client.get("/api/v1/companies/AAPL")
+
+    response = phase_2_api.client.post(
+        f"/api/v1/companies/AAPL/supply-chain-graph/edges/{uuid4()}/reverse-verify",
+        headers=graph_headers(),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "GRAPH_NOT_FOUND"
+
+
+def test_reverse_verify_maps_unknown_edge_to_not_found(phase_2_api) -> None:
+    seed_public_graph(phase_2_api)
+    phase_2_api.verifier.error = LookupError("SUPPLY_CHAIN_EDGE_NOT_FOUND")
+
+    response = phase_2_api.client.post(
+        f"/api/v1/companies/AAPL/supply-chain-graph/edges/{uuid4()}/reverse-verify",
+        headers=graph_headers(),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "SUPPLY_CHAIN_EDGE_NOT_FOUND"
+
+
+def test_reverse_verify_does_not_consume_agent_quota(phase_2_api) -> None:
+    seed_public_graph(phase_2_api)
+    before = phase_2_api.client.get(
+        "/api/v1/companies/AAPL/supply-chain-graph", headers=graph_headers()
+    ).json()["quota"]
+
+    phase_2_api.client.post(
+        f"/api/v1/companies/AAPL/supply-chain-graph/edges/{uuid4()}/reverse-verify",
+        headers=graph_headers(),
+    )
+    after = phase_2_api.client.get(
+        "/api/v1/companies/AAPL/supply-chain-graph", headers=graph_headers()
+    ).json()["quota"]
+
+    assert before == after

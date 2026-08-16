@@ -31,6 +31,12 @@ const ALLOWED_REQUESTS: ReadonlyArray<[ResearchHttpMethod, RegExp]> = [
   ["GET", /^chat-quota$/],
   ["POST", new RegExp(`^companies\/${SYMBOL}\/sync$`)],
   ["POST", new RegExp(`^companies\/${SYMBOL}\/supply-chain-graph\/sync$`)],
+  [
+    "POST",
+    new RegExp(
+      `^companies\/${SYMBOL}\/supply-chain-graph\/edges\/${UUID}\/reverse-verify$`,
+    ),
+  ],
   ["POST", new RegExp(`^jobs\/${UUID}\/retry$`)],
   ["POST", new RegExp(`^watchlist\/${SYMBOL}$`)],
   ["POST", new RegExp(`^companies\/${SYMBOL}\/chat-index\/sync$`)],

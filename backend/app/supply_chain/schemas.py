@@ -554,6 +554,25 @@ class PublicSupplyChainGraph(StrictValueModel):
     quota: QuotaStatus
 
 
+class ReverseVerificationResponse(StrictValueModel):
+    """Outcome of corroborating one edge against the seller's own filing."""
+
+    status: Literal[
+        "upgraded",
+        "corroborated",
+        "no_disclosure",
+        "not_public",
+        "unsupported_edge",
+        "filing_unavailable",
+    ]
+    edge_id: UUID
+    evidence_status: PublicEvidenceStatus
+    seller_symbol: str | None = None
+    excerpt: str | None = None
+    source_url: str | None = None
+    disclosed_percent: str | None = None
+
+
 class GraphRefreshRequest(StrictValueModel):
     force_refresh: Annotated[bool, Field(strict=True)] = False
 

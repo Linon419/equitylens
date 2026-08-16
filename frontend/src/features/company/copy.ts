@@ -277,6 +277,20 @@ export const companyPageCopy = {
       selectNode: "Select",
       askNode: "Ask EquityLens",
       askRelationship: "Ask EquityLens about this relationship",
+      reverseVerify: "Check the supplier's own filing",
+      reverseVerifyPending: "Reading the supplier's filing…",
+      reverseVerifyHint:
+        "Suppliers must disclose customers above 10% of revenue, so their annual report can confirm this link.",
+      reverseVerifyUpgraded:
+        "Confirmed. The supplier names this customer in its annual report.",
+      reverseVerifyNoDisclosure:
+        "The supplier's filing does not name this customer. The link stays potential.",
+      reverseVerifyNotPublic:
+        "This supplier does not file with the SEC, so there is nothing to check.",
+      reverseVerifyUnavailable:
+        "The supplier's filing could not be read. Try again later.",
+      reverseVerifyUnsupported:
+        "This link points to a market rather than a company, so it cannot be checked this way.",
       stages: {
         queued: "Queued",
         downloading: "Downloading filings",
@@ -521,6 +535,15 @@ export const companyPageCopy = {
       selectNode: "选择",
       askNode: "询问 EquityLens",
       askRelationship: "向 EquityLens 询问该关系",
+      reverseVerify: "查看供应商本方财报",
+      reverseVerifyPending: "正在读取供应商财报…",
+      reverseVerifyHint:
+        "供应商须披露占其收入 10% 以上的客户，因此它的年报可以印证这条关系。",
+      reverseVerifyUpgraded: "已确认：供应商在年报中点名了这家客户。",
+      reverseVerifyNoDisclosure: "供应商财报未点名这家客户，该关系仍为潜在线索。",
+      reverseVerifyNotPublic: "该供应商未在 SEC 申报，无从查证。",
+      reverseVerifyUnavailable: "暂时无法读取供应商财报，请稍后重试。",
+      reverseVerifyUnsupported: "该关系指向的是市场而非公司，无法用此方式查证。",
       stages: {
         queued: "已排队",
         downloading: "正在下载财报",

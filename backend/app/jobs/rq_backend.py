@@ -8,6 +8,7 @@ RQ_TASKS = {
     "company_intelligence": "app.jobs.tasks.run_company_intelligence",
     "supply_chain_graph": "app.jobs.tasks.run_supply_chain_graph",
     "filing_index": "app.jobs.tasks.run_filing_index",
+    "reverse_verification": "app.jobs.tasks.run_reverse_verification",
 }
 JOB_TIMEOUT_SECONDS = 1_800
 
