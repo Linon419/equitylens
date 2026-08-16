@@ -37,10 +37,26 @@ class LangChainEmbeddingProvider:
         self.dimensions = dimensions
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return await self._model.aembed_documents(texts)
+        return await self._model.aembed_documents(
+            texts,
+            **self._nvidia_options("passage"),
+        )
 
     async def embed_query(self, text: str) -> list[float]:
-        return await self._model.aembed_query(text)
+        return await self._model.aembed_query(
+            text,
+            **self._nvidia_options("query"),
+        )
+
+    def _nvidia_options(self, input_type: str) -> dict[str, Any]:
+        if not self.model_id.startswith("nvidia/"):
+            return {}
+        return {
+            "extra_body": {
+                "input_type": input_type,
+                "truncate": "END",
+            }
+        }
 
 
 @dataclass(frozen=True)
@@ -65,7 +81,7 @@ class FilingIndexService:
         embeddings: EmbeddingProvider,
         *,
         token_codec: TokenCodec | None = None,
-        chunk_schema_version: str = "filing-chunk.v1",
+        chunk_schema_version: str = "filing-chunk.v2",
         target_tokens: int = 700,
         overlap_tokens: int = 100,
         minimum_final_tokens: int = 120,

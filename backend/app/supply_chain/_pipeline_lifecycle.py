@@ -77,7 +77,7 @@ class GraphPipelineLifecycle:
         job.error_code = None
         job.retry_eligible = False
         job.updated_at = self.now()
-        if not consume_job_analysis(
+        if job.requested_by_type != "system" and not consume_job_analysis(
             self.services.quota_repository,
             job.id,
             now=self.now(),
@@ -99,11 +99,12 @@ class GraphPipelineLifecycle:
         if snapshot is not None and snapshot.status not in PUBLIC_GRAPH_STATUSES:
             snapshot.status = "failed"
             self.session.add(snapshot)
-        refund_job_analysis(
-            self.services.quota_repository,
-            job.id,
-            now=self.now(),
-        )
+        if job.requested_by_type != "system":
+            refund_job_analysis(
+                self.services.quota_repository,
+                job.id,
+                now=self.now(),
+            )
         self.session.add(job)
         self.session.commit()
 
@@ -113,7 +114,7 @@ class GraphPipelineLifecycle:
             return job
         if not job.retry_eligible:
             raise DomainError("JOB_RETRY_UNAVAILABLE", 409)
-        if not rereserve_job_analysis(
+        if job.requested_by_type != "system" and not rereserve_job_analysis(
             self.services.quota_repository,
             job.id,
             now=self.now(),

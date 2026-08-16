@@ -305,6 +305,7 @@ export const supplyChainGraphFixture: SupplyChainGraphResponse = {
   snapshot: {
     id: "37000000-0000-4000-8000-000000000001",
     status: "completed",
+    enrichment_status: "complete",
     symbol: "AAPL",
     model_id: "gpt-5-mini",
     focus_node_key: focusNode.node_key,
@@ -360,5 +361,21 @@ export const supplyChainGraphInsufficientFixture: SupplyChainGraphResponse = {
   edges: supplyChainGraphFixture.edges.filter(
     (edge) => edge.evidence_status === "verified",
   ).slice(0, 4),
+  refresh_job: null,
+};
+
+export const supplyChainGraphPendingFixture: SupplyChainGraphResponse = {
+  ...supplyChainGraphFixture,
+  snapshot: {
+    ...supplyChainGraphFixture.snapshot,
+    status: "insufficient_evidence",
+    evidence_coverage: "insufficient_evidence",
+    overall_confidence: "Low",
+    enrichment_status: "pending",
+  },
+  edges: supplyChainGraphFixture.edges.map((edge) => ({
+    ...edge,
+    evidence_status: "potential",
+  })),
   refresh_job: null,
 };

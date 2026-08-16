@@ -196,6 +196,12 @@ RESEARCH_MODEL=gpt-5.6
 CHAT_MODEL_OVERRIDE=gpt-5.6
 SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=gpt-5.6
 CHAT_WEB_SEARCH_PROVIDER=openai
+CHAT_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
+CHAT_EMBEDDING_DIMENSIONS=2048
+CHAT_EMBEDDING_API_KEY=
+CHAT_EMBEDDING_BASE_URL=
+CHAT_EMBEDDING_ORGANIZATION=
+CHAT_INDEX_SCHEMA_VERSION=filing-chunk.v2
 ```
 
 Model selection remains explicit through environment variables. The checked-in
@@ -349,14 +355,19 @@ Research Agent deployment variables:
 
 | Variable | Purpose |
 |---|---|
-| `SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE` | Optional graph-specific model; `RESEARCH_MODEL` remains the default |
-| `SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS` | Per-stage model timeout; default `180` |
-| `SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS` | Graph model output ceiling; default `16000` |
+| `SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE` | Optional graph-specific model; default `deepseek-v4-flash` |
+| `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED` | Build a quota-free graph job after annual filing indexing; default `true` |
+| `SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS` | Per-stage model timeout; default `120` |
+| `SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS` | Graph model output ceiling; default `6000` |
 | `BACKEND_URL` | Server-only VPS API origin used by the Vercel BFF |
 | `REDIS_URL` | VPS Redis connection used by the API and RQ worker |
 | `BLOB_READ_WRITE_TOKEN` | Private Vercel Blob access for official-source artifacts |
 | `S3_ENDPOINT_URL`, `S3_BUCKET` | MinIO or S3-compatible graph artifact storage |
 | `CHAT_WEB_ARTIFACT_PREFIX` | Private bounded web-evidence namespace; default `chat-web` |
+
+Graph precompute does not consume a user's Agent quota. It still invokes the
+configured graph model and therefore incurs provider usage; set
+`SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=false` to disable it.
 
 Chat defaults allocate two guest messages and ten authenticated messages per
 UTC day, retain guest conversations for seven days, retrieve at most eight

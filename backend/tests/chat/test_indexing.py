@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 from sqlmodel import select
 
-from app.chat.indexing import FilingIndexService
+from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
 from app.core.errors import DomainError
 from app.models.chat_model import FilingChunk
 from app.models.research_model import Filing, FilingSection
@@ -27,6 +27,46 @@ class FakeEmbeddingProvider:
 
     async def embed_query(self, text: str) -> list[float]:
         return [1.0] * self.dimensions
+
+
+@dataclass
+class RecordingLangChainEmbeddings:
+    document_calls: list[tuple[list[str], dict]] = field(default_factory=list)
+    query_calls: list[tuple[str, dict]] = field(default_factory=list)
+
+    async def aembed_documents(self, texts: list[str], **kwargs) -> list[list[float]]:
+        self.document_calls.append((texts, kwargs))
+        return [[0.1] * 2_048 for _text in texts]
+
+    async def aembed_query(self, text: str, **kwargs) -> list[float]:
+        self.query_calls.append((text, kwargs))
+        return [0.1] * 2_048
+
+
+@pytest.mark.asyncio
+async def test_nvidia_embedding_provider_marks_passages_and_queries() -> None:
+    model = RecordingLangChainEmbeddings()
+    provider = LangChainEmbeddingProvider(
+        model,
+        model_id="nvidia/nemotron-3-embed-1b",
+        dimensions=2_048,
+    )
+
+    await provider.embed_documents(["filing passage"])
+    await provider.embed_query("revenue query")
+
+    assert model.document_calls == [
+        (
+            ["filing passage"],
+            {"extra_body": {"input_type": "passage", "truncate": "END"}},
+        )
+    ]
+    assert model.query_calls == [
+        (
+            "revenue query",
+            {"extra_body": {"input_type": "query", "truncate": "END"}},
+        )
+    ]
 
 
 def add_filing(

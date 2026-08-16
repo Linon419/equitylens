@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import case
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
@@ -72,6 +72,14 @@ class PublishGraphCommand:
 
 
 @dataclass(frozen=True)
+class PublishPreviewCommand:
+    snapshot_id: UUID
+    graph: AcceptedGraph
+    localization: GraphLocalization
+    now: datetime
+
+
+@dataclass(frozen=True)
 class PersistedGraph:
     snapshot: SupplyChainGraphSnapshot
     nodes: list[SupplyChainGraphNode]
@@ -95,10 +103,6 @@ class SqlSupplyChainGraphRepository:
                 SupplyChainGraphSnapshot.status.in_(_PUBLIC_STATUSES),
             )
             .order_by(
-                case(
-                    (SupplyChainGraphSnapshot.status == "completed", 0),
-                    else_=1,
-                ),
                 SupplyChainGraphSnapshot.completed_at.desc(),
                 SupplyChainGraphSnapshot.generated_at.desc(),
             )
@@ -189,26 +193,13 @@ class SqlSupplyChainGraphRepository:
             index = source_index(snapshot)
             if not require_graph_sources(command.graph, index):
                 raise GraphPublicationError("GRAPH_SOURCE_MAPPING_MISSING")
-            nodes = graph_nodes(snapshot.id, command.graph, command.localization)
-            self._session.add_all(nodes)
-            self._session.flush()
-            node_ids = {node.node_key: node.id for node in nodes}
-            edges = graph_edges(
-                snapshot.id,
-                command.graph,
-                command.localization,
-                node_ids,
-            )
-            self._session.add_all(edges)
-            self._session.flush()
-            self._session.add_all(
-                graph_citations(snapshot.id, edges, command.graph, index)
-            )
+            self._write_graph_rows(snapshot, command.graph, command.localization, index)
             finalize_snapshot(
                 snapshot,
                 graph=command.graph,
                 localization=command.localization,
                 now=command.now,
+                enrichment_status="complete",
             )
             self._session.add(snapshot)
             self._session.commit()
@@ -220,6 +211,93 @@ class SqlSupplyChainGraphRepository:
         except Exception as error:
             self._session.rollback()
             raise GraphPublicationError("GRAPH_PUBLICATION_FAILED") from error
+
+    def publish_preview(
+        self,
+        command: PublishPreviewCommand,
+    ) -> SupplyChainGraphSnapshot:
+        """Publish a validator-approved potential-only graph atomically."""
+
+        try:
+            validate_localization(
+                graph=command.graph,
+                localization=command.localization,
+                allow_english_fallback=True,
+            )
+            snapshot = self._working_snapshot(command.snapshot_id, lock=True)
+            index = source_index(snapshot)
+            if not require_graph_sources(command.graph, index):
+                raise GraphPublicationError("GRAPH_SOURCE_MAPPING_MISSING")
+            self._write_graph_rows(snapshot, command.graph, command.localization, index)
+            finalize_snapshot(
+                snapshot,
+                graph=command.graph,
+                localization=command.localization,
+                now=command.now,
+                enrichment_status="pending",
+            )
+            self._session.add(snapshot)
+            self._session.commit()
+            self._session.refresh(snapshot)
+            return snapshot
+        except GraphPublicationError:
+            self._session.rollback()
+            raise
+        except Exception as error:
+            self._session.rollback()
+            raise GraphPublicationError("GRAPH_PREVIEW_PUBLICATION_FAILED") from error
+
+    def replace_pending(
+        self,
+        command: PublishGraphCommand,
+    ) -> SupplyChainGraphSnapshot:
+        """Replace normalized preview rows in one transaction."""
+
+        try:
+            validate_localization(
+                graph=command.graph,
+                localization=command.localization,
+            )
+            snapshot = self._pending_snapshot(command.snapshot_id, lock=True)
+            index = source_index(snapshot)
+            if not require_graph_sources(command.graph, index):
+                raise GraphPublicationError("GRAPH_SOURCE_MAPPING_MISSING")
+            self._session.execute(
+                delete(GraphEdgeCitation).where(
+                    GraphEdgeCitation.snapshot_id == snapshot.id
+                )
+            )
+            self._session.execute(
+                delete(SupplyChainGraphEdge).where(
+                    SupplyChainGraphEdge.snapshot_id == snapshot.id
+                )
+            )
+            self._session.execute(
+                delete(SupplyChainGraphNode).where(
+                    SupplyChainGraphNode.snapshot_id == snapshot.id
+                )
+            )
+            self._session.flush()
+            self._write_graph_rows(snapshot, command.graph, command.localization, index)
+            finalize_snapshot(
+                snapshot,
+                graph=command.graph,
+                localization=command.localization,
+                now=command.now,
+                enrichment_status="complete",
+            )
+            self._session.add(snapshot)
+            self._session.commit()
+            self._session.refresh(snapshot)
+            return snapshot
+        except GraphPublicationError:
+            self._session.rollback()
+            raise
+        except Exception as error:
+            self._session.rollback()
+            raise GraphPublicationError(
+                "GRAPH_ENRICHMENT_REPLACEMENT_FAILED"
+            ) from error
 
     def load_public(self, snapshot_id: UUID) -> PersistedGraph:
         snapshot = self._snapshot(snapshot_id)
@@ -278,9 +356,57 @@ class SqlSupplyChainGraphRepository:
         snapshot = self._session.exec(statement).first()
         if snapshot is None:
             raise GraphPublicationError("GRAPH_SNAPSHOT_NOT_FOUND")
-        if snapshot.status in _PUBLIC_STATUSES or snapshot.status == "failed":
+        if snapshot.status == "failed":
+            raise GraphPublicationError("GRAPH_SNAPSHOT_IMMUTABLE")
+        if snapshot.status == "completed":
+            raise GraphPublicationError("GRAPH_SNAPSHOT_IMMUTABLE")
+        if (
+            snapshot.status == "insufficient_evidence"
+            and (
+                snapshot.content_en.get("enrichment_status") != "pending"
+                or snapshot.content_zh.get("enrichment_status") != "pending"
+            )
+        ):
             raise GraphPublicationError("GRAPH_SNAPSHOT_IMMUTABLE")
         return snapshot
+
+    def _pending_snapshot(
+        self,
+        snapshot_id: UUID,
+        *,
+        lock: bool = False,
+    ) -> SupplyChainGraphSnapshot:
+        statement = select(SupplyChainGraphSnapshot).where(
+            SupplyChainGraphSnapshot.id == snapshot_id
+        )
+        if lock:
+            statement = statement.with_for_update()
+        snapshot = self._session.exec(statement).first()
+        if snapshot is None:
+            raise GraphPublicationError("GRAPH_SNAPSHOT_NOT_FOUND")
+        if (
+            snapshot.status != "insufficient_evidence"
+            or snapshot.content_en.get("enrichment_status") != "pending"
+            or snapshot.content_zh.get("enrichment_status") != "pending"
+        ):
+            raise GraphPublicationError("GRAPH_SNAPSHOT_NOT_PENDING")
+        return snapshot
+
+    def _write_graph_rows(
+        self,
+        snapshot: SupplyChainGraphSnapshot,
+        graph: AcceptedGraph,
+        localization: GraphLocalization,
+        index: dict[UUID, list[dict[str, str]]],
+    ) -> None:
+        nodes = graph_nodes(snapshot.id, graph, localization)
+        self._session.add_all(nodes)
+        self._session.flush()
+        node_ids = {node.node_key: node.id for node in nodes}
+        edges = graph_edges(snapshot.id, graph, localization, node_ids)
+        self._session.add_all(edges)
+        self._session.flush()
+        self._session.add_all(graph_citations(snapshot.id, edges, graph, index))
 
     def _snapshot(self, snapshot_id: UUID) -> SupplyChainGraphSnapshot:
         snapshot = self._session.get(SupplyChainGraphSnapshot, snapshot_id)

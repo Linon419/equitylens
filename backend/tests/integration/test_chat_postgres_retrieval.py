@@ -30,7 +30,7 @@ def test_postgres_retrieval_filters_company_and_filing() -> None:
             sync_url,
             connect_args={"options": f"-csearch_path={schema},public"},
         )
-        SQLModel.metadata.create_all(schema_engine)
+        SQLModel.metadata.create_all(schema_engine, checkfirst=False)
         with Session(schema_engine) as session:
             company = Company(
                 id=1,
@@ -48,8 +48,8 @@ def test_postgres_retrieval_filters_company_and_filing() -> None:
             session.flush()
             filing = _filing(session, 1, "aapl")
             other_filing = _filing(session, 2, "msft")
-            _chunk(session, filing, "Services revenue increased", [0.1] * 1_536)
-            _chunk(session, other_filing, "Services revenue increased", [0.1] * 1_536)
+            _chunk(session, filing, "Services revenue increased", [0.1] * 2_048)
+            _chunk(session, other_filing, "Services revenue increased", [0.1] * 2_048)
             session.commit()
             repository = SqlFilingChunkRepository(session)
 
@@ -62,7 +62,7 @@ def test_postgres_retrieval_filters_company_and_filing() -> None:
             vector = repository.vector_candidates(
                 company_id=1,
                 filing_id=filing.id,
-                embedding=[0.1] * 1_536,
+                embedding=[0.1] * 2_048,
                 limit=20,
             )
 
@@ -115,8 +115,8 @@ def _chunk(
         text=body,
         token_count=3,
         content_hash="a" * 64,
-        chunk_schema_version="filing-chunk.v1",
-        embedding_model="text-embedding-3-small",
+        chunk_schema_version="filing-chunk.v2",
+        embedding_model="nvidia/nemotron-3-embed-1b",
         embedding=embedding,
     )
     session.add(chunk)

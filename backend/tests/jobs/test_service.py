@@ -326,6 +326,7 @@ async def test_graph_sync_collapses_active_job_and_reserves_once(
     assert duplicate.status == "active_job"
     assert duplicate.job is not None and duplicate.job.id == first.job.id
     assert duplicate.quota.used == 1
+    assert job_backend.calls == [str(first.job.id), str(first.job.id)]
     ledgers = job_session.exec(select(AgentQuotaReservation)).all()
     assert len(ledgers) == 1
     assert ledgers[0].job_id == first.job.id

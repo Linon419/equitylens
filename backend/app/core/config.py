@@ -9,6 +9,8 @@ from pydantic import BeforeValidator, ValidationInfo, field_validator, model_val
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+DEFAULT_SUPPLY_CHAIN_GRAPH_MODEL = "deepseek-v4-flash"
+
 
 class DeploymentTarget(StrEnum):
     VERCEL = "vercel"
@@ -120,17 +122,18 @@ class Settings(BaseSettings):
     SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE: str | None = None
     SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION: str = "supply-chain-graph.v1"
     SUPPLY_CHAIN_GRAPH_PROMPT_VERSION: str = (
-        "supply-chain-graph.2026-07-17-source-grounding-v4"
+        "supply-chain-graph.2026-08-16-fast-preview-v6"
     )
-    SUPPLY_CHAIN_GRAPH_MIN_NODES: int = 12
-    SUPPLY_CHAIN_GRAPH_MAX_NODES: int = 40
+    SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED: bool = True
+    SUPPLY_CHAIN_GRAPH_MIN_NODES: int = 8
+    SUPPLY_CHAIN_GRAPH_MAX_NODES: int = 18
     SUPPLY_CHAIN_GRAPH_EVIDENCE_THRESHOLD: float = 0.75
     SUPPLY_CHAIN_GRAPH_CACHE_TTL_HOURS: int = 24
-    SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT: int = 24
-    SUPPLY_CHAIN_GRAPH_SOURCE_BYTES: int = 64_000_000
-    SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET: int = 100_000
-    SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS: int = 180
-    SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS: int = 16_000
+    SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT: int = 6
+    SUPPLY_CHAIN_GRAPH_SOURCE_BYTES: int = 6_000_000
+    SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET: int = 20_000
+    SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS: int = 120
+    SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS: int = 6_000
     GRAPH_ARTIFACT_PREFIX: str = "supply-chain"
     CHAT_GUEST_DAILY_LIMIT: int = 2
     CHAT_USER_DAILY_LIMIT: int = 10
@@ -150,12 +153,15 @@ class Settings(BaseSettings):
     CHAT_WEB_SEARCH_PROVIDER: WebSearchProviderName = WebSearchProviderName.TAVILY
     CHAT_TAVILY_SEARCH_DEPTH: TavilySearchDepth = TavilySearchDepth.BASIC
     CHAT_TAVILY_MAX_RESULTS: int = 5
-    CHAT_EMBEDDING_MODEL: str = "text-embedding-3-small"
-    CHAT_EMBEDDING_DIMENSIONS: int = 1_536
+    CHAT_EMBEDDING_MODEL: str = "nvidia/nemotron-3-embed-1b"
+    CHAT_EMBEDDING_DIMENSIONS: int = 2_048
+    CHAT_EMBEDDING_API_KEY: str | None = None
+    CHAT_EMBEDDING_BASE_URL: str | None = None
+    CHAT_EMBEDDING_ORGANIZATION: str | None = None
     CHAT_MODEL_OVERRIDE: str | None = None
     CHAT_PROMPT_VERSION: str = "company-chat.2026-07-15-market-analysis"
     CHAT_ANSWER_SCHEMA_VERSION: str = "company-chat.v1"
-    CHAT_INDEX_SCHEMA_VERSION: str = "filing-chunk.v1"
+    CHAT_INDEX_SCHEMA_VERSION: str = "filing-chunk.v2"
     CHAT_INDEX_WORKFLOW_TRIGGER_URL: str | None = None
     CHAT_WEB_ARTIFACT_PREFIX: str = "chat-web"
     GUEST_SIGNING_SECRET: str
@@ -182,7 +188,10 @@ class Settings(BaseSettings):
 
     @property
     def SUPPLY_CHAIN_GRAPH_MODEL(self) -> str:
-        return self.SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE or self.RESEARCH_MODEL
+        return (
+            self.SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE
+            or DEFAULT_SUPPLY_CHAIN_GRAPH_MODEL
+        )
 
     @property
     def CHAT_MODEL(self) -> str:
@@ -242,6 +251,27 @@ class Settings(BaseSettings):
             return None
         return self.OPENAI_ORGANIZATION
 
+    @property
+    def CHAT_EMBEDDING_API_KEY_VALUE(self) -> str:
+        return self.CHAT_EMBEDDING_API_KEY or self.OPENAI_API_KEY
+
+    @property
+    def CHAT_EMBEDDING_BASE_URL_VALUE(self) -> str | None:
+        return self.CHAT_EMBEDDING_BASE_URL or self.OPENAI_BASE_URL
+
+    @property
+    def CHAT_EMBEDDING_ORGANIZATION_VALUE(self) -> str | None:
+        if any(
+            value is not None
+            for value in (
+                self.CHAT_EMBEDDING_API_KEY,
+                self.CHAT_EMBEDDING_BASE_URL,
+                self.CHAT_EMBEDDING_ORGANIZATION,
+            )
+        ):
+            return self.CHAT_EMBEDDING_ORGANIZATION
+        return self.OPENAI_ORGANIZATION
+
     @cached_property
     def SYNC_DATABASE_URI(self) -> str:
         return (
@@ -250,7 +280,12 @@ class Settings(BaseSettings):
             .render_as_string(hide_password=False)
         )
 
-    @field_validator("OPENAI_BASE_URL", "LLM_BASE_URL", mode="before")
+    @field_validator(
+        "OPENAI_BASE_URL",
+        "LLM_BASE_URL",
+        "CHAT_EMBEDDING_BASE_URL",
+        mode="before",
+    )
     @classmethod
     def normalize_provider_base_url(
         cls,
@@ -276,7 +311,13 @@ class Settings(BaseSettings):
             raise ValueError(f"{info.field_name} must be an absolute HTTP URL")
         return normalized
 
-    @field_validator("LLM_API_KEY", "TAVILY_API_KEY", mode="before")
+    @field_validator(
+        "LLM_API_KEY",
+        "TAVILY_API_KEY",
+        "CHAT_EMBEDDING_API_KEY",
+        "CHAT_EMBEDDING_ORGANIZATION",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_api_key(
         cls,
@@ -426,12 +467,17 @@ class Settings(BaseSettings):
                 "CHAT_RETRIEVAL_MAX_PER_SECTION must not exceed "
                 "CHAT_RETRIEVAL_MAX_CHUNKS"
             )
+        expected_dimensions = {
+            "filing-chunk.v1": 1_536,
+            "filing-chunk.v2": 2_048,
+        }.get(self.CHAT_INDEX_SCHEMA_VERSION)
         if (
-            self.CHAT_INDEX_SCHEMA_VERSION == "filing-chunk.v1"
-            and self.CHAT_EMBEDDING_DIMENSIONS != 1_536
+            expected_dimensions is not None
+            and expected_dimensions != self.CHAT_EMBEDDING_DIMENSIONS
         ):
             raise ValueError(
-                "CHAT_EMBEDDING_DIMENSIONS must be 1536 for filing-chunk.v1"
+                "CHAT_EMBEDDING_DIMENSIONS must be "
+                f"{expected_dimensions} for {self.CHAT_INDEX_SCHEMA_VERSION}"
             )
 
 

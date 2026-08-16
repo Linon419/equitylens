@@ -11,8 +11,10 @@ from app.api.deps import (
     get_company_intelligence_pipeline,
     get_db,
     get_filing_index_pipeline,
+    get_job_backend,
     get_supply_chain_graph_pipeline,
 )
+from app.jobs.schemas import JobSubmission
 from app.main import create_app
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
@@ -33,6 +35,8 @@ GRAPH_NEXT_STATE = {
     "verify": "verifying",
     "localize": "localizing",
     "publish": "completed",
+    "preview": "completed",
+    "enrich": "completed",
 }
 
 
@@ -128,6 +132,12 @@ class FakeGraphPipeline:
     async def publish(self, job_id: UUID) -> None:
         await self._run(job_id, "publish")
 
+    async def preview(self, job_id: UUID) -> None:
+        await self._run(job_id, "preview")
+
+    async def enrich(self, job_id: UUID) -> None:
+        await self._run(job_id, "enrich")
+
 
 @dataclass
 class FakeFilingIndexPipeline:
@@ -158,6 +168,15 @@ class FakeFilingIndexPipeline:
 
 
 @dataclass
+class FakeJobBackend:
+    calls: list[str] = field(default_factory=list)
+
+    async def enqueue(self, *, job_type: str, payload: dict) -> JobSubmission:
+        self.calls.append(f"{job_type}:{payload['job_id']}")
+        return JobSubmission(job_id=f"fake:{payload['job_id']}")
+
+
+@dataclass
 class InternalHarness:
     client: TestClient
     job_id: UUID
@@ -166,6 +185,7 @@ class InternalHarness:
     graph_pipeline: FakeGraphPipeline
     filing_job_id: UUID
     filing_pipeline: FakeFilingIndexPipeline
+    backend: FakeJobBackend
 
 
 @pytest.fixture
@@ -222,6 +242,7 @@ def internal_jobs() -> Generator[InternalHarness, None, None]:
     pipeline = FakePipeline(session)
     graph_pipeline = FakeGraphPipeline(session)
     filing_pipeline = FakeFilingIndexPipeline(session)
+    backend = FakeJobBackend()
     app = create_app()
 
     def override_db():
@@ -231,6 +252,7 @@ def internal_jobs() -> Generator[InternalHarness, None, None]:
     app.dependency_overrides[get_company_intelligence_pipeline] = lambda: pipeline
     app.dependency_overrides[get_supply_chain_graph_pipeline] = lambda: graph_pipeline
     app.dependency_overrides[get_filing_index_pipeline] = lambda: filing_pipeline
+    app.dependency_overrides[get_job_backend] = lambda: backend
     with TestClient(app) as client:
         yield InternalHarness(
             client,
@@ -240,6 +262,7 @@ def internal_jobs() -> Generator[InternalHarness, None, None]:
             graph_pipeline,
             filing_job.id,
             filing_pipeline,
+            backend,
         )
     session.close()
 
@@ -328,6 +351,17 @@ def test_graph_steps_run_in_durable_order(internal_jobs) -> None:
     assert internal_jobs.graph_pipeline.calls == list(GRAPH_NEXT_STATE)
 
 
+def test_graph_preview_and_enrich_steps_are_idempotent(internal_jobs) -> None:
+    job_id = internal_jobs.graph_job_id
+    for step in ("preview", "enrich"):
+        path = f"/api/v1/internal/jobs/{job_id}/supply-chain-graph/{step}"
+        first = internal_jobs.client.post(path, headers=graph_headers(job_id, step))
+        replay = internal_jobs.client.post(path, headers=graph_headers(job_id, step))
+        assert first.status_code == replay.status_code == 204
+
+    assert internal_jobs.graph_pipeline.calls == ["preview", "enrich"]
+
+
 def test_filing_index_workflow_runs_shared_pipeline_idempotently(
     internal_jobs,
 ) -> None:
@@ -339,6 +373,53 @@ def test_filing_index_workflow_runs_shared_pipeline_idempotently(
 
     assert first.status_code == replay.status_code == 204
     assert internal_jobs.filing_pipeline.calls == [job_id]
+
+
+def test_filing_index_completion_triggers_system_graph_precompute(
+    internal_jobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    triggered: list[tuple[int, object]] = []
+
+    async def precompute(session, *, company_id: int, services) -> None:
+        del session
+        triggered.append((company_id, services.job_backend))
+
+    monkeypatch.setattr(
+        "app.api.routes.internal_jobs.precompute_supply_chain_graph",
+        precompute,
+    )
+    job_id = internal_jobs.filing_job_id
+    response = internal_jobs.client.post(
+        f"/api/v1/internal/jobs/{job_id}/filing-index",
+        headers=filing_headers(job_id),
+    )
+
+    assert response.status_code == 204
+    assert triggered == [(1, internal_jobs.backend)]
+
+
+def test_filing_index_completion_survives_precompute_failure(
+    internal_jobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def precompute(*args, **kwargs) -> None:
+        del args, kwargs
+        raise RuntimeError("graph dispatch unavailable")
+
+    monkeypatch.setattr(
+        "app.api.routes.internal_jobs.precompute_supply_chain_graph",
+        precompute,
+    )
+    job_id = internal_jobs.filing_job_id
+    response = internal_jobs.client.post(
+        f"/api/v1/internal/jobs/{job_id}/filing-index",
+        headers=filing_headers(job_id),
+    )
+
+    assert response.status_code == 204
+    job = internal_jobs.filing_pipeline.session.get(IngestionJob, job_id)
+    assert job is not None and job.state == "completed"
 
 
 def test_filing_index_workflow_rejects_job_type_mismatch(internal_jobs) -> None:

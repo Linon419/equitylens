@@ -13,6 +13,11 @@ from app.jobs._filing_index import (
     filing_index_deduplication_key,
     synchronize_filing_index,
 )
+from app.jobs._graph_precompute import (
+    SYSTEM_GRAPH_REQUESTER_HASH,
+    GraphPrecomputeServices,
+    precompute_supply_chain_graph,
+)
 from app.jobs._graph_sync import (
     GraphSynchronizationServices,
     graph_deduplication_key,
@@ -36,6 +41,8 @@ from app.quota.service import (
 __all__ = [
     "GraphSynchronizationServices",
     "FilingIndexSynchronizationServices",
+    "GraphPrecomputeServices",
+    "SYSTEM_GRAPH_REQUESTER_HASH",
     "SynchronizationServices",
     "graph_deduplication_key",
     "filing_index_deduplication_key",
@@ -43,6 +50,7 @@ __all__ = [
     "synchronize_company",
     "synchronize_filing_index",
     "synchronize_supply_chain_graph",
+    "precompute_supply_chain_graph",
 ]
 
 
@@ -178,6 +186,24 @@ def get_requester_job(
         )
     ).first()
     if job is None:
+        raise DomainError("JOB_NOT_FOUND", 404)
+    return job
+
+
+def get_visible_job(
+    session: Session,
+    job_id: UUID,
+    principal: RequestPrincipal,
+) -> IngestionJob:
+    job = session.get(IngestionJob, job_id)
+    if job is None:
+        raise DomainError("JOB_NOT_FOUND", 404)
+    if job.job_type == "supply_chain_graph":
+        return job
+    if (
+        job.requested_by_type != principal.principal_type
+        or job.requested_by_hash != principal.principal_hash
+    ):
         raise DomainError("JOB_NOT_FOUND", 404)
     return job
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 from alembic import command, op
 from alembic.config import Config
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC, Vector
 from sqlalchemy import Engine, event, inspect
 from sqlalchemy.dialects.postgresql import BYTEA, JSONB
 from sqlalchemy.ext.compiler import compiles
@@ -46,6 +46,15 @@ def compile_vector_for_sqlite(
     **_kw: object,
 ) -> str:
     return f"VECTOR({vector.dim})"
+
+
+@compiles(HALFVEC, "sqlite")
+def compile_halfvec_for_sqlite(
+    vector: HALFVEC,
+    _compiler: object,
+    **_kw: object,
+) -> str:
+    return f"HALFVEC({vector.dim})"
 
 
 def replace_postgres_statements(
@@ -252,3 +261,16 @@ def test_chat_migration_declares_postgres_retrieval_indexes() -> None:
     assert "CREATE EXTENSION IF NOT EXISTS vector" in migration
     assert "USING hnsw (embedding vector_cosine_ops)" in migration
     assert "USING gin (to_tsvector('english', text))" in migration
+
+
+def test_nemotron_migration_rebuilds_embedding_storage() -> None:
+    migration = (
+        ROOT
+        / "app/migrations/versions/20260816_0006_nemotron_embedding.py"
+    ).read_text()
+
+    assert 'revision: str = "20260816_0006"' in migration
+    assert 'down_revision: str | None = "20260714_0005"' in migration
+    assert 'DELETE FROM filing_chunk' in migration
+    assert 'HALFVEC(2_048)' in migration
+    assert 'ix_filing_chunk_embedding_hnsw' in migration

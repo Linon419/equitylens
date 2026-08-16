@@ -10,14 +10,23 @@ from rq import Retry
 from sqlmodel import Session, select
 
 from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
-from app.core.ai_clients import create_chat_model, create_embedding_model
+from app.core.ai_clients import (
+    create_chat_model,
+    create_embedding_model,
+    create_fast_chat_model,
+)
 from app.core.config import settings
 from app.core.database import create_database_engine
 from app.filings.sec_client import SecClient
 from app.filings.service import LatestAnnualFilingPreparer
 from app.jobs._filing_index import FilingIndexJobPipeline
+from app.jobs._graph_precompute import (
+    GraphPrecomputeServices,
+    precompute_supply_chain_graph,
+)
 from app.jobs.errors import PipelineStepError
 from app.jobs.pipeline import CompanyIntelligencePipeline
+from app.jobs.rq_backend import RQJobBackend
 from app.jobs.state import prior_state
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
@@ -29,6 +38,7 @@ from app.quota.repository import (
 from app.quota.service import rereserve_job_analysis
 from app.research.openai_generator import OpenAIIntelligenceGenerator
 from app.supply_chain.artifacts import (
+    GraphArtifactError,
     S3GraphArtifactStore,
     VercelBlobGraphArtifactStore,
 )
@@ -42,6 +52,7 @@ from app.supply_chain.entity_resolver import (
     CompanyDirectoryEntry,
     DeterministicEntityResolver,
 )
+from app.supply_chain.filing_cache import build_cached_filing_source
 from app.supply_chain.openai_agent import OpenAISupplyChainAgent, SupplyChainAgentError
 from app.supply_chain.pipeline import (
     SupplyChainGraphPipeline,
@@ -72,8 +83,10 @@ def run_supply_chain_graph(job_id: str) -> Retry | None:
         asyncio.run(_run_graph_pipeline(UUID(job_id)))
     except (SourceCollectionError, SupplyChainAgentError) as error:
         if error.retryable:
+            _prepare_graph_retry(UUID(job_id))
             return _bounded_retry()
     except GraphPublicationError:
+        _prepare_graph_retry(UUID(job_id))
         return _bounded_retry()
     return None
 
@@ -115,15 +128,16 @@ async def _run_pipeline(job_id: UUID) -> None:
 async def _run_graph_pipeline(job_id: UUID) -> None:
     async with graph_pipeline_context(job_id) as pipeline:
         snapshot = await pipeline.run(job_id)
+        snapshot_id = snapshot.id if snapshot is not None else None
     # The graph is public at this point, so the sweep never delays first paint.
     # A resumed job that short-circuits returns no snapshot; nothing to sweep.
-    if snapshot is None:
+    if snapshot_id is None:
         return
     # Failures here leave edges `potential` rather than failing the graph job.
     try:
-        await _run_reverse_verification(snapshot.id)
+        await _run_reverse_verification(snapshot_id)
     except Exception:
-        logger.warning("Reverse verification skipped for snapshot {}", snapshot.id)
+        logger.warning("Reverse verification skipped for snapshot {}", snapshot_id)
 
 
 async def _run_reverse_verification(snapshot_id: UUID) -> None:
@@ -148,6 +162,42 @@ async def _run_reverse_verification(snapshot_id: UUID) -> None:
 async def _run_filing_index_pipeline(job_id: UUID) -> None:
     async with filing_index_pipeline_context(job_id) as pipeline:
         await pipeline.run(job_id)
+    await _trigger_system_graph_precompute(job_id)
+
+
+async def _trigger_system_graph_precompute(job_id: UUID) -> None:
+    if not settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED:
+        return
+    if settings.REDIS_URL is None:
+        logger.warning("Graph precompute skipped: REDIS_URL is not configured")
+        return
+    with Session(engine) as session:
+        job = session.get(IngestionJob, job_id)
+        if job is None or job.state != "completed":
+            return
+        try:
+            from redis import Redis
+            from rq import Queue
+
+            backend = RQJobBackend(
+                Queue(
+                    "company-intelligence",
+                    connection=Redis.from_url(settings.REDIS_URL),
+                )
+            )
+            await precompute_supply_chain_graph(
+                session,
+                company_id=job.company_id,
+                services=GraphPrecomputeServices(
+                    job_backend=backend,
+                    schema_version=settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
+                    prompt_version=settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION,
+                    model_id=settings.SUPPLY_CHAIN_GRAPH_MODEL,
+                    enabled=settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED,
+                ),
+            )
+        except Exception:
+            logger.exception("Graph precompute failed for filing job {}", job_id)
 
 
 @asynccontextmanager
@@ -212,6 +262,28 @@ async def graph_pipeline_context(
         quota = _quota_repository(session)
         _prepare_retry(session, job_id, quota_repository=quota)
         resolver = PinningHostResolver()
+        artifact_store = _graph_artifact_store()
+        preloaded_documents = []
+        job = session.get(IngestionJob, job_id)
+        company = session.get(Company, job.company_id) if job is not None else None
+        if company is not None:
+            try:
+                cached_filing = await build_cached_filing_source(
+                    session,
+                    artifact_store,
+                    company=company,
+                    max_chars=(
+                        settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET * 4
+                    ),
+                )
+            except GraphArtifactError:
+                logger.warning(
+                    "Parsed filing cache unavailable for graph job {}",
+                    job_id,
+                )
+            else:
+                if cached_filing is not None:
+                    preloaded_documents.append(cached_filing)
         async with (
             httpx.AsyncClient(timeout=30, follow_redirects=False) as sec_client,
             httpx.AsyncClient(
@@ -228,7 +300,7 @@ async def graph_pipeline_context(
             collector = OfficialSourceCollectorImpl(
                 sec_provider=sec,
                 client=source_client,
-                artifact_store=_graph_artifact_store(),
+                artifact_store=artifact_store,
                 resolver=resolver,
                 user_agent=settings.SEC_USER_AGENT,
                 source_limit=settings.SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT,
@@ -239,10 +311,11 @@ async def graph_pipeline_context(
                 total_source_bytes=settings.SUPPLY_CHAIN_GRAPH_SOURCE_BYTES,
                 min_host_interval=0.1,
                 pdf_text_extractor=extract_pdf_text,
+                preloaded_documents=preloaded_documents,
             )
             model_id = settings.SUPPLY_CHAIN_GRAPH_MODEL
             agent = OpenAISupplyChainAgent(
-                model=create_chat_model(
+                model=create_fast_chat_model(
                     model=model_id,
                     temperature=0,
                     timeout=settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS,
@@ -303,12 +376,16 @@ def _prepare_retry(
             job.error_code or "JOB_RETRY_UNAVAILABLE",
             retryable=False,
         )
-    if job.job_type == "supply_chain_graph" and (
-        quota_repository is None
-        or not rereserve_job_analysis(
-            quota_repository,
-            job.id,
-            now=datetime.now(UTC),
+    if (
+        job.job_type == "supply_chain_graph"
+        and job.requested_by_type != "system"
+        and (
+            quota_repository is None
+            or not rereserve_job_analysis(
+                quota_repository,
+                job.id,
+                now=datetime.now(UTC),
+            )
         )
     ):
         raise PipelineStepError(
@@ -321,6 +398,16 @@ def _prepare_retry(
     job.error_code = None
     session.add(job)
     session.commit()
+
+
+def _prepare_graph_retry(job_id: UUID) -> None:
+    """Keep a delayed RQ retry visible as active and reserve its quota lease."""
+    with Session(engine) as session:
+        _prepare_retry(
+            session,
+            job_id,
+            quota_repository=_quota_repository(session),
+        )
 
 
 def _quota_repository(session: Session) -> QuotaRepository:

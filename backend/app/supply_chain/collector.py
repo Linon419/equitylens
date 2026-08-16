@@ -78,6 +78,8 @@ class OfficialSourceCollectorImpl:
         max_model_chars: int = 300_000,
         max_decompression_ratio: float = 40.0,
         min_host_interval: float = 0.0,
+        max_concurrent_fetches: int = 4,
+        preloaded_documents: Sequence[OfficialSourceDocument] = (),
         monotonic: Callable[[], float] = time.monotonic,
         sleeper: Callable[[float], Awaitable[None]] = asyncio.sleep,
         pdf_text_extractor: Callable[[bytes], str] | None = None,
@@ -92,6 +94,8 @@ class OfficialSourceCollectorImpl:
             raise SourceCollectionError("SOURCE_DECOMPRESSION_RATIO_INVALID")
         if min_host_interval < 0:
             raise SourceCollectionError("SOURCE_PACING_INVALID")
+        if not 1 <= max_concurrent_fetches <= 8:
+            raise SourceCollectionError("SOURCE_CONCURRENCY_INVALID")
         self._sec_provider = sec_provider
         self._client = client
         self._artifact_store = artifact_store
@@ -105,6 +109,8 @@ class OfficialSourceCollectorImpl:
         self._max_model_chars = max_model_chars
         self._max_decompression_ratio = max_decompression_ratio
         self._min_host_interval = min_host_interval
+        self._max_concurrent_fetches = max_concurrent_fetches
+        self._preloaded_documents = tuple(preloaded_documents)
         self._monotonic = monotonic
         self._sleeper = sleeper
         self._pdf_text_extractor = pdf_text_extractor
@@ -131,6 +137,13 @@ class OfficialSourceCollectorImpl:
                 company=company,
                 submissions=submissions,
                 policy=bootstrap_policy,
+                limit=self._source_limit,
+            )
+            catalog, filings, discovery_ids, preloaded = _merge_preloaded_documents(
+                catalog,
+                filings,
+                discovery_ids,
+                self._preloaded_documents,
                 limit=self._source_limit,
             )
         except (AttributeError, TypeError, ValueError):
@@ -166,9 +179,11 @@ class OfficialSourceCollectorImpl:
             max_model_chars=self._max_model_chars,
             max_decompression_ratio=self._max_decompression_ratio,
             min_host_interval=self._min_host_interval,
+            max_concurrent_fetches=self._max_concurrent_fetches,
             monotonic=self._monotonic,
             sleeper=self._sleeper,
             pdf_text_extractor=self._pdf_text_extractor,
+            initial_documents=preloaded,
         )
         await tools.discover_issuer_documents()
         return tools
@@ -194,9 +209,11 @@ class PreparedOfficialSourceTools:
         max_model_chars: int,
         max_decompression_ratio: float,
         min_host_interval: float,
+        max_concurrent_fetches: int,
         monotonic: Callable[[], float],
         sleeper: Callable[[float], Awaitable[None]],
         pdf_text_extractor: Callable[[bytes], str] | None,
+        initial_documents: Sequence[OfficialSourceDocument],
     ) -> None:
         self._company = company
         self._catalog = {source.source_id: source for source in catalog}
@@ -217,37 +234,22 @@ class PreparedOfficialSourceTools:
         self._sleeper = sleeper
         self._pdf_text_extractor = pdf_text_extractor
         self._source_limit = source_limit
-        self._fetched: dict[str, OfficialSourceDocument] = {}
+        self._fetched = {document.source_id: document for document in initial_documents}
         self._remaining_total = total_source_bytes
         self._robots: dict[str, robotparser.RobotFileParser] = {}
         self._last_request: dict[str, float] = {}
         self._pace_lock = asyncio.Lock()
-        self._fetch_lock = asyncio.Lock()
+        self._fetch_semaphore = asyncio.Semaphore(max_concurrent_fetches)
+        self._fetch_locks: dict[str, asyncio.Lock] = {}
 
     async def discover_issuer_documents(self) -> None:
-        for source_id in self._discovery_ids:
-            try:
-                document = await self.fetch_official_source(source_id=source_id)
-                if document.content_type not in HTML_TYPES:
-                    continue
-                compressed = await self._artifact_store.get(
-                    artifact_key=document.artifact_key
-                )
-                body = await asyncio.to_thread(
-                    _decompress_artifact,
-                    compressed,
-                    byte_limit=self._per_source_bytes,
-                )
-            except (GraphArtifactError, OSError, SourceCollectionError):
-                continue
-            discovered = await asyncio.to_thread(
-                _discover_issuer_links,
-                body,
-                index=document,
-                company=self._company,
-                policy=self._policy,
-                limit=self._source_limit,
+        discoveries = await asyncio.gather(
+            *(
+                self._discover_issuer_source(source_id)
+                for source_id in self._discovery_ids
             )
+        )
+        for discovered in discoveries:
             existing_urls = {source.canonical_url for source in self._catalog.values()}
             for metadata in discovered:
                 if metadata.canonical_url in existing_urls:
@@ -255,6 +257,33 @@ class PreparedOfficialSourceTools:
                 self._catalog[metadata.source_id] = metadata
                 existing_urls.add(metadata.canonical_url)
         self._trim_catalog()
+
+    async def _discover_issuer_source(
+        self,
+        source_id: str,
+    ) -> list[OfficialSourceMetadata]:
+        try:
+            document = await self.fetch_official_source(source_id=source_id)
+            if document.content_type not in HTML_TYPES:
+                return []
+            compressed = await self._artifact_store.get(
+                artifact_key=document.artifact_key
+            )
+            body = await asyncio.to_thread(
+                _decompress_artifact,
+                compressed,
+                byte_limit=self._per_source_bytes,
+            )
+        except (GraphArtifactError, OSError, SourceCollectionError):
+            return []
+        return await asyncio.to_thread(
+            _discover_issuer_links,
+            body,
+            index=document,
+            company=self._company,
+            policy=self._policy,
+            limit=self._source_limit,
+        )
 
     def _trim_catalog(self) -> None:
         selected = _select_catalog_sources(
@@ -311,7 +340,8 @@ class PreparedOfficialSourceTools:
         *,
         source_id: str,
     ) -> OfficialSourceDocument:
-        async with self._fetch_lock:
+        lock = self._fetch_locks.setdefault(source_id, asyncio.Lock())
+        async with self._fetch_semaphore, lock:
             return await self._fetch_official_source(source_id)
 
     async def _fetch_official_source(
@@ -761,6 +791,50 @@ def _build_catalog(
             for source_id in discovery_ids
             if any(source.source_id == source_id for source in selected)
         ),
+    )
+
+
+def _merge_preloaded_documents(
+    catalog: list[OfficialSourceMetadata],
+    filings: dict[str, FilingReference],
+    discovery_ids: tuple[str, ...],
+    documents: Sequence[OfficialSourceDocument],
+    *,
+    limit: int,
+) -> tuple[
+    list[OfficialSourceMetadata],
+    dict[str, FilingReference],
+    tuple[str, ...],
+    tuple[OfficialSourceDocument, ...],
+]:
+    if not documents:
+        return catalog, filings, discovery_ids, ()
+    preloaded_by_url = {document.canonical_url: document for document in documents}
+    metadata = [
+        OfficialSourceMetadata(
+            **document.model_dump(include=set(OfficialSourceMetadata.model_fields))
+        )
+        for document in documents
+    ]
+    merged = [
+        *metadata,
+        *(source for source in catalog if source.canonical_url not in preloaded_by_url),
+    ]
+    selected = _select_catalog_sources(
+        tuple(merged),
+        limit=limit,
+        discovery_ids=discovery_ids,
+    )
+    selected_ids = {source.source_id for source in selected}
+    return (
+        selected,
+        {
+            source_id: filing
+            for source_id, filing in filings.items()
+            if source_id in selected_ids
+        },
+        tuple(source_id for source_id in discovery_ids if source_id in selected_ids),
+        tuple(document for document in documents if document.source_id in selected_ids),
     )
 
 

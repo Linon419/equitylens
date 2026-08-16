@@ -162,9 +162,9 @@ def test_company_intelligence_returns_localized_verified_citations(
     assert payload["citations"][0]["source_url"].endswith("#item-1-business")
 
 
-def test_company_search_rejects_short_queries_with_request_id(phase_2_api) -> None:
+def test_company_search_rejects_blank_queries_with_request_id(phase_2_api) -> None:
     response = phase_2_api.client.get(
-        "/api/v1/companies/search?q=a",
+        "/api/v1/companies/search?q=%20",
         headers={"x-request-id": "company-test-request"},
     )
 

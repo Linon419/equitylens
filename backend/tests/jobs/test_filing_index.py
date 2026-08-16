@@ -105,6 +105,7 @@ async def test_sync_accepts_and_deduplicates_without_agent_quota(
     assert first.job is not None and first.job.result_kind == "filing_index"
     assert duplicate.status == "active_job"
     assert duplicate.job is not None and duplicate.job.id == first.job.id
+    assert job_backend.calls == [str(first.job.id), str(first.job.id)]
     assert job_session.exec(select(AgentDailyUsage)).all() == []
 
 

@@ -155,6 +155,7 @@ class FakeSupplyChainGraphService:
             "snapshot": {
                 "id": "11111111-1111-4111-8111-111111111111",
                 "status": "completed",
+                "enrichment_status": "complete",
                 "symbol": company.symbol,
                 "model_id": "gpt-5-mini",
                 "focus_node_key": "company:0000320193",

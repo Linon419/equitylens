@@ -80,8 +80,12 @@ export function SupplyChainGraph({
   const selectionControl = useRef<HTMLElement | null>(null);
 
   const visibleEdges = useMemo(
-    () => graph?.edges.filter((edge) => showPotential || edge.evidence_status === "verified") ?? [],
-    [graph?.edges, showPotential],
+    () => graph?.edges.filter(
+      (edge) => showPotential
+        || graph.snapshot.enrichment_status === "pending"
+        || edge.evidence_status === "verified",
+    ) ?? [],
+    [graph, showPotential],
   );
   const flow = useMemo(() => {
     if (!graph) return { nodes: [], edges: [] };
@@ -163,7 +167,14 @@ export function SupplyChainGraph({
       {active || displayedJob?.state === "failed" ? (
         <GraphJobStatus copy={copy} job={displayedJob!} stale={Boolean(graph)} />
       ) : null}
-      {graph?.snapshot.status === "insufficient_evidence" ? (
+      {graph?.snapshot.enrichment_status === "pending" ? (
+        <div className="supply-chain-result" role="status">
+          <strong>{copy.enrichmentPending}</strong>
+          <span>{copy.enrichmentPendingDescription}</span>
+        </div>
+      ) : null}
+      {graph?.snapshot.status === "insufficient_evidence"
+      && graph.snapshot.enrichment_status === "complete" ? (
         <div className="supply-chain-result" role="status">
           <strong>{copy.insufficient}</strong><span>{copy.insufficientDescription}</span>
         </div>

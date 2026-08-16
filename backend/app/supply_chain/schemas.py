@@ -485,6 +485,7 @@ class GraphLocalization(StrictValueModel):
 class PublicGraphSnapshotSummary(StrictValueModel):
     id: UUID
     status: AcceptedGraphStatus
+    enrichment_status: Literal["pending", "complete"]
     symbol: Symbol
     model_id: ModelId
     focus_node_key: StableKey

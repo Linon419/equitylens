@@ -29,9 +29,8 @@ describe("supplyChainGraphWorkflow", () => {
       "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/collect",
       "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/extract",
       "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/resolve",
-      "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/verify",
-      "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/localize",
-      "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/publish",
+      "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/preview",
+      "/api/v1/internal/jobs/graph-job-123/supply-chain-graph/enrich",
     ]);
     expect(requests[0].headers.get("authorization")).toBe(
       "Bearer internal-secret",

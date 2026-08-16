@@ -198,6 +198,7 @@ export type SupplyChainEvidenceStatus = "verified" | "potential";
 export interface SupplyChainSnapshotSummary {
   id: string;
   status: "completed" | "insufficient_evidence";
+  enrichment_status: "pending" | "complete";
   symbol: string;
   model_id: string;
   focus_node_key: string;

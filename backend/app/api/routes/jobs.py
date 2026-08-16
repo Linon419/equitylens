@@ -12,7 +12,7 @@ from app.api.deps import (
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.jobs.schemas import JobPublic
-from app.jobs.service import get_requester_job, retry_job
+from app.jobs.service import get_visible_job, retry_job
 from app.models.company_model import Company
 from app.quota.schemas import QuotaStatus
 from app.quota.service import get_quota
@@ -40,7 +40,7 @@ def get_job(
     session: SessionDep,
     principal: AgentPrincipal,
 ) -> JobPublic:
-    job = get_requester_job(session, job_id, principal)
+    job = get_visible_job(session, job_id, principal)
     company = session.get(Company, job.company_id)
     if company is None:
         raise DomainError("COMPANY_NOT_FOUND", 404)

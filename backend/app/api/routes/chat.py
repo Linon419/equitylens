@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import StreamingResponse
+from loguru import logger
 
 from app.api.deps import (
     AgentPrincipal,
@@ -43,6 +44,10 @@ from app.filings.mapper import latest_annual_filing
 from app.jobs._filing_index import (
     FilingIndexSynchronizationServices,
     synchronize_filing_index,
+)
+from app.jobs._graph_precompute import (
+    GraphPrecomputeServices,
+    precompute_supply_chain_graph,
 )
 from app.jobs.schemas import FilingIndexSyncResponse
 from app.models.company_model import Company
@@ -109,7 +114,34 @@ async def synchronize_chat_index(
     )
     if result.status == "accepted":
         response.status_code = status.HTTP_202_ACCEPTED
+    elif result.status == "ready":
+        await _precompute_ready_graph(session, company.id, backend)
     return result
+
+
+async def _precompute_ready_graph(
+    session: SessionDep,
+    company_id: int,
+    backend: JobBackendDep,
+) -> None:
+    if not settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED:
+        return
+    try:
+        await precompute_supply_chain_graph(
+            session,
+            company_id=company_id,
+            services=GraphPrecomputeServices(
+                job_backend=backend,
+                schema_version=settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
+                prompt_version=settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION,
+                model_id=settings.SUPPLY_CHAIN_GRAPH_MODEL,
+            ),
+        )
+    except Exception:
+        logger.exception(
+            "Graph precompute failed for ready filing company {}",
+            company_id,
+        )
 
 
 @router.get(

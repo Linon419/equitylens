@@ -147,11 +147,15 @@ def finalize_snapshot(
     graph: AcceptedGraph,
     localization: GraphLocalization,
     now: datetime,
+    enrichment_status: str = "complete",
 ) -> None:
     stored_index = snapshot.content_en.get("source_index", [])
+    stored_stages = snapshot.content_en.get("stages", {})
     snapshot.content_en = {
         **graph.model_dump(mode="json"),
         "source_index": stored_index,
+        "stages": stored_stages,
+        "enrichment_status": enrichment_status,
     }
     snapshot.content_zh = {
         **localization.model_dump(mode="json"),
@@ -163,13 +167,14 @@ def finalize_snapshot(
         "evidence_coverage": graph.evidence_coverage,
         "overall_confidence": graph.overall_confidence,
         "reason_codes": graph.reason_codes,
+        "enrichment_status": enrichment_status,
     }
     snapshot.status = graph.status
     snapshot.evidence_coverage = coverage_label(graph)
     snapshot.overall_confidence = graph.overall_confidence
     snapshot.node_count = len(graph.accepted_nodes)
     snapshot.edge_count = len(graph.public_edges) + len(graph.potential_edges)
-    snapshot.verified_at = now
+    snapshot.verified_at = now if enrichment_status == "complete" else None
     snapshot.completed_at = now
 
 

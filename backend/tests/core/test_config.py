@@ -189,7 +189,7 @@ def test_provider_base_urls_require_absolute_http_urls(field: str) -> None:
         )
 
 
-def test_supply_chain_graph_defaults_follow_research_model(monkeypatch) -> None:
+def test_supply_chain_graph_defaults_use_official_model(monkeypatch) -> None:
     research_model = "test-research-model"
     monkeypatch.setenv("RESEARCH_MODEL", research_model)
     monkeypatch.delenv("SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE", raising=False)
@@ -197,19 +197,21 @@ def test_supply_chain_graph_defaults_follow_research_model(monkeypatch) -> None:
 
     assert research_model == settings.RESEARCH_MODEL
     assert settings.SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE is None
-    assert research_model == settings.SUPPLY_CHAIN_GRAPH_MODEL
+    assert settings.SUPPLY_CHAIN_GRAPH_MODEL == "deepseek-v4-flash"
     assert settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION == "supply-chain-graph.v1"
+    assert settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED is True
     assert (
         settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION
-        == "supply-chain-graph.2026-07-17-source-grounding-v4"
+        == "supply-chain-graph.2026-08-16-fast-preview-v6"
     )
-    assert settings.SUPPLY_CHAIN_GRAPH_MAX_NODES == 40
-    assert settings.SUPPLY_CHAIN_GRAPH_MIN_NODES == 12
+    assert settings.SUPPLY_CHAIN_GRAPH_MAX_NODES == 18
+    assert settings.SUPPLY_CHAIN_GRAPH_MIN_NODES == 8
     assert settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_THRESHOLD == 0.75
-    assert settings.SUPPLY_CHAIN_GRAPH_SOURCE_BYTES == 64_000_000
-    assert settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET == 100_000
-    assert settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS == 180
-    assert settings.SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS == 16_000
+    assert settings.SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT == 6
+    assert settings.SUPPLY_CHAIN_GRAPH_SOURCE_BYTES == 6_000_000
+    assert settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET == 20_000
+    assert settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS == 120
+    assert settings.SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS == 6_000
 
 
 def test_blank_supply_chain_versions_use_defaults(monkeypatch) -> None:
@@ -221,7 +223,7 @@ def test_blank_supply_chain_versions_use_defaults(monkeypatch) -> None:
     assert settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION == "supply-chain-graph.v1"
     assert (
         settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION
-        == "supply-chain-graph.2026-07-17-source-grounding-v4"
+        == "supply-chain-graph.2026-08-16-fast-preview-v6"
     )
 
 
@@ -265,11 +267,11 @@ def test_chat_defaults_follow_approved_contract() -> None:
     assert value.CHAT_WEB_SEARCH_PROVIDER == "tavily"
     assert value.CHAT_TAVILY_SEARCH_DEPTH == "basic"
     assert value.CHAT_TAVILY_MAX_RESULTS == 5
-    assert value.CHAT_EMBEDDING_MODEL == "text-embedding-3-small"
-    assert value.CHAT_EMBEDDING_DIMENSIONS == 1_536
+    assert value.CHAT_EMBEDDING_MODEL == "nvidia/nemotron-3-embed-1b"
+    assert value.CHAT_EMBEDDING_DIMENSIONS == 2_048
     assert value.CHAT_PROMPT_VERSION == "company-chat.2026-07-15-market-analysis"
     assert value.CHAT_ANSWER_SCHEMA_VERSION == "company-chat.v1"
-    assert value.CHAT_INDEX_SCHEMA_VERSION == "filing-chunk.v1"
+    assert value.CHAT_INDEX_SCHEMA_VERSION == "filing-chunk.v2"
 
 
 def test_chat_model_override_takes_precedence() -> None:
@@ -354,8 +356,8 @@ def test_chat_rejects_invalid_bounds(
         ({"SUPPLY_CHAIN_GRAPH_MIN_NODES": 0}, "SUPPLY_CHAIN_GRAPH_MIN_NODES"),
         (
             {
-                "SUPPLY_CHAIN_GRAPH_MIN_NODES": 25,
-                "SUPPLY_CHAIN_GRAPH_MAX_NODES": 24,
+                "SUPPLY_CHAIN_GRAPH_MIN_NODES": 19,
+                "SUPPLY_CHAIN_GRAPH_MAX_NODES": 18,
             },
             "SUPPLY_CHAIN_GRAPH_MAX_NODES",
         ),

@@ -272,7 +272,7 @@ class SqlFilingChunkRepository:
         self,
         session: Session,
         *,
-        embedding_dimensions: int = 1_536,
+        embedding_dimensions: int = 2_048,
         chunk_schema_version: str | None = None,
         embedding_model: str | None = None,
     ) -> None:

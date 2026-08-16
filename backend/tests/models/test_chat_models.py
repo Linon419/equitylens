@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import CheckConstraint, UniqueConstraint
 from sqlmodel import SQLModel
 
@@ -200,8 +200,8 @@ def test_citation_chunk_trace_and_quota_constraints_are_named() -> None:
         FilingChunk,
         UniqueConstraint,
     )
-    assert isinstance(FilingChunk.__table__.columns.embedding.type, Vector)
-    assert FilingChunk.__table__.columns.embedding.type.dim == 1_536
+    assert isinstance(FilingChunk.__table__.columns.embedding.type, HALFVEC)
+    assert FilingChunk.__table__.columns.embedding.type.dim == 2_048
 
     assert {
         "ck_web_search_trace_decision",

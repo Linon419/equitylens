@@ -51,6 +51,7 @@ from app.chat.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.core.ai_clients import (
     create_chat_model,
     create_embedding_model,
+    create_fast_chat_model,
     create_responses_client,
 )
 from app.core.config import MarketDataProviderName, settings
@@ -386,7 +387,7 @@ OfficialSourceCollectorDep = Annotated[
 def get_supply_chain_agent() -> SupplyChainAgent:
     model_id = settings.SUPPLY_CHAIN_GRAPH_MODEL
     return OpenAISupplyChainAgent(
-        model=create_chat_model(
+        model=create_fast_chat_model(
             model=model_id,
             temperature=0,
             timeout=settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS,

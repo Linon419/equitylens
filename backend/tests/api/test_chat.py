@@ -27,10 +27,13 @@ from app.chat.schemas import (
     ReadinessResource,
     StructuredContextPack,
 )
+from app.core.config import settings
 from app.core.errors import DomainError
 from app.jobs.schemas import JobSubmission
 from app.main import create_app
+from app.models.chat_model import FilingChunk
 from app.models.company_model import Company
+from app.models.job_model import IngestionJob
 from app.models.research_model import Filing, FilingSection
 from app.models.user_model import User
 from app.providers.sec import FilingContent
@@ -329,6 +332,44 @@ def test_readiness_and_zero_quota_index_sync(chat_api) -> None:
     assert indexed.status_code == 202
     assert indexed.json()["status"] == "accepted"
     assert chat_api.jobs.calls[0]["job_type"] == "filing_index"
+
+
+def test_ready_index_sync_triggers_system_graph_precompute(chat_api) -> None:
+    with Session(chat_api.engine) as session:
+        filing = session.exec(select(Filing).where(Filing.company_id == 1)).one()
+        section = session.exec(
+            select(FilingSection).where(FilingSection.filing_id == filing.id)
+        ).one()
+        session.add(
+            FilingChunk(
+                company_id=1,
+                filing_id=filing.id,
+                section_id=section.id,
+                ordinal=0,
+                text=section.text,
+                token_count=4,
+                content_hash="a" * 64,
+                chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+                embedding_model=settings.CHAT_EMBEDDING_MODEL,
+                embedding=[0.0] * settings.CHAT_EMBEDDING_DIMENSIONS,
+            )
+        )
+        session.commit()
+
+    indexed = chat_api.client.post("/api/v1/companies/AAPL/chat-index/sync")
+
+    assert indexed.status_code == 200
+    assert indexed.json()["status"] == "ready"
+    assert [call["job_type"] for call in chat_api.jobs.calls] == [
+        "supply_chain_graph"
+    ]
+    with Session(chat_api.engine) as session:
+        graph_job = session.exec(
+            select(IngestionJob).where(
+                IngestionJob.job_type == "supply_chain_graph"
+            )
+        ).one()
+        assert graph_job.requested_by_type == "system"
 
 
 def test_index_sync_queues_20_f_download_when_filing_is_missing(chat_api) -> None:

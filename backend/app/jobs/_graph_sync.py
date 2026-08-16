@@ -54,6 +54,7 @@ async def synchronize_supply_chain_graph(
     quota = _quota(services, principal, now)
     active = _active_job(session, company.id)
     if active is not None:
+        await _ensure_active_graph_dispatch(session, active, services, now)
         return GraphRefreshResponse(
             status="active_job",
             job=JobPublic.from_job(active, company.symbol),
@@ -73,6 +74,8 @@ async def synchronize_supply_chain_graph(
             snapshot_id=reusable.graph_snapshot_id,
             quota=quota,
         )
+    if not force_refresh:
+        _release_failed_system_key(session, base_key)
     job_id = uuid4()
     key = f"{base_key}:refresh:{job_id}" if force_refresh else base_key
     job = IngestionJob(
@@ -169,6 +172,28 @@ async def _dispatch_graph(
     session.refresh(job)
 
 
+async def _ensure_active_graph_dispatch(
+    session: Session,
+    job: IngestionJob,
+    services: GraphSynchronizationServices,
+    now: datetime,
+) -> None:
+    """Reconcile an active database job with its idempotent provider job."""
+    try:
+        submission = await services.job_backend.enqueue(
+            job_type=job.job_type,
+            payload={"job_id": str(job.id)},
+        )
+    except JobDispatchError:
+        return
+    job.provider_run_id = submission.job_id
+    job.error_code = None
+    job.updated_at = now
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+
+
 def _active_job(session: Session, company_id: int) -> IngestionJob | None:
     return session.exec(
         select(IngestionJob)
@@ -179,6 +204,24 @@ def _active_job(session: Session, company_id: int) -> IngestionJob | None:
         )
         .order_by(IngestionJob.created_at.desc())
     ).first()
+
+
+def _release_failed_system_key(session: Session, base_key: str) -> None:
+    job = session.exec(
+        select(IngestionJob)
+        .where(
+            IngestionJob.deduplication_key == base_key,
+            IngestionJob.job_type == "supply_chain_graph",
+            IngestionJob.requested_by_type == "system",
+            IngestionJob.state == "failed",
+        )
+        .with_for_update()
+    ).first()
+    if job is None:
+        return
+    job.deduplication_key = f"{base_key}:failed-system:{job.id}"
+    session.add(job)
+    session.commit()
 
 
 def _reusable_job(session: Session, base_key: str) -> IngestionJob | None:

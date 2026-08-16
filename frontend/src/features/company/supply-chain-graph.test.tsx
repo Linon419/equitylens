@@ -54,6 +54,7 @@ import {
   supplyChainGraphCachedFixture,
   supplyChainGraphFixture,
   supplyChainGraphInsufficientFixture,
+  supplyChainGraphPendingFixture,
 } from "./test-fixtures";
 
 describe("SupplyChainGraph", () => {
@@ -155,6 +156,16 @@ describe("SupplyChainGraph", () => {
     expect(screen.getByText(supplyChainGraphInsufficientFixture.snapshot.thesis)).toBeVisible();
   });
 
+  it("shows background verification while suppressing the final insufficient warning", () => {
+    renderGraph({ graph: supplyChainGraphPendingFixture });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Background verification in progress",
+    );
+    expect(screen.queryByText(companyPageCopy.en.graph.insufficient)).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Potential relationship/i }).length).toBeGreaterThan(0);
+  });
+
   it("keeps the current snapshot visible during an active refresh", () => {
     renderGraph({ graph: supplyChainGraphFixture });
 
@@ -219,6 +230,12 @@ describe("SupplyChainGraph", () => {
 
   it("keeps polling an active initial job until its first graph is published", async () => {
     vi.useFakeTimers();
+    const completedJob = {
+      ...jobFixture,
+      state: "completed" as const,
+      result_kind: "supply_chain_graph" as const,
+      graph_snapshot_id: supplyChainGraphCachedFixture.snapshot.id,
+    };
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
@@ -230,9 +247,7 @@ describe("SupplyChainGraph", () => {
           quota: { ...quotaFixture, remaining: 1 },
         }),
       )
-      .mockResolvedValueOnce(
-        Response.json({ code: "GRAPH_NOT_FOUND" }, { status: 404 }),
-      )
+      .mockResolvedValueOnce(Response.json(completedJob))
       .mockResolvedValueOnce(Response.json(supplyChainGraphCachedFixture));
     renderGraph({ graph: null });
 
@@ -241,12 +256,87 @@ describe("SupplyChainGraph", () => {
       await Promise.resolve();
     });
     await act(() => vi.advanceTimersByTimeAsync(2_000));
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      `/api/research/jobs/${jobFixture.id}`,
+      expect.objectContaining({ cache: "no-store" }),
+    );
     expect(
       screen.getByText(supplyChainGraphCachedFixture.snapshot.thesis),
     ).toBeVisible();
+  });
+
+  it("polls a pending graph until enrichment completes, then stops", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json(supplyChainGraphPendingFixture))
+      .mockResolvedValueOnce(Response.json(supplyChainGraphCachedFixture));
+    renderGraph({ graph: supplyChainGraphPendingFixture });
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain(
+      "/api/research/companies/AAPL/supply-chain-graph?",
+    );
+    expect(screen.queryByText("Background verification in progress")).toBeNull();
+  });
+
+  it("continues graph polling when a completed job first reveals a pending preview", async () => {
+    vi.useFakeTimers();
+    const completedJob = {
+      ...jobFixture,
+      state: "completed" as const,
+      result_kind: "supply_chain_graph" as const,
+      graph_snapshot_id: supplyChainGraphPendingFixture.snapshot.id,
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json(completedJob))
+      .mockResolvedValueOnce(Response.json(supplyChainGraphPendingFixture))
+      .mockResolvedValueOnce(Response.json(supplyChainGraphCachedFixture));
+    renderGraph({ graph: supplyChainGraphFixture });
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1]?.[0]).toContain(
+      "/api/research/companies/AAPL/supply-chain-graph?",
+    );
+    expect(fetchMock.mock.calls[2]?.[0]).toContain(
+      "/api/research/companies/AAPL/supply-chain-graph?",
+    );
+  });
+
+  it("does not poll a cached complete graph", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    renderGraph({ graph: supplyChainGraphCachedFixture });
+
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops pending graph polling after a reload failure", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ code: "GRAPH_NOT_FOUND" }, { status: 404 }));
+    renderGraph({ graph: supplyChainGraphPendingFixture });
+
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Graph research request failed");
   });
 
   it("shows retry for eligible failures and retries the job", async () => {

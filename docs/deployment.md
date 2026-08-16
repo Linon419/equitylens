@@ -33,9 +33,12 @@ reports completion.
 | `SECRET_KEY_ACCESS_API` | Access-token signing secret |
 | `GOOGLE_CLIENT_ID` | Google ID-token audience on FastAPI |
 | `FRONTEND_URL` | Exact public web origin |
-| `OPENAI_API_KEY` | Filing embeddings and optional OpenAI Responses fallback |
+| `OPENAI_API_KEY` | Default embedding credential and optional OpenAI Responses fallback |
 | `OPENAI_ORGANIZATION` | OpenAI organization scope |
-| `OPENAI_BASE_URL` | Optional base URL for OpenAI Responses and embedding clients |
+| `OPENAI_BASE_URL` | Default base URL for OpenAI Responses and embeddings |
+| `CHAT_EMBEDDING_API_KEY` | Optional filing-embedding credential override; falls back to `OPENAI_API_KEY` |
+| `CHAT_EMBEDDING_BASE_URL` | Optional filing-embedding endpoint override; falls back to `OPENAI_BASE_URL` |
+| `CHAT_EMBEDDING_ORGANIZATION` | Optional filing-embedding organization override |
 | `LLM_API_KEY` | Optional Chat Completions provider key; defaults to `OPENAI_API_KEY` |
 | `LLM_BASE_URL` | Optional Chat Completions provider URL; defaults to `OPENAI_BASE_URL` |
 | `LLM_STRUCTURED_OUTPUT_METHOD` | `json_schema` for OpenAI, `json_mode` for DeepSeek thinking models, or `function_calling` for strict tool providers |
@@ -45,14 +48,15 @@ reports completion.
 | `QUOTA_HASH_SECRET` | Backend principal hashing secret |
 | `INTERNAL_JOB_SECRET` | Shared Workflow/API step secret |
 | `RESEARCH_MODEL` | Structured intelligence model identifier |
-| `SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE` | Optional graph-specific model identifier |
+| `SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE` | Optional graph-specific model identifier; default `deepseek-v4-flash` |
+| `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED` | Build a quota-free graph after annual filing indexing; default `true` |
 | `SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION` | Persisted graph contract version |
 | `SUPPLY_CHAIN_GRAPH_PROMPT_VERSION` | Agent prompt/evaluation version |
 | `SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT` | Maximum official sources per graph run |
-| `SUPPLY_CHAIN_GRAPH_SOURCE_BYTES` | Total compressed-source input ceiling; default `64000000` |
+| `SUPPLY_CHAIN_GRAPH_SOURCE_BYTES` | Total compressed-source input ceiling; default `6000000` |
 | `SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET` | Agent evidence context ceiling |
-| `SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS` | Per-stage model timeout in seconds; default `180` |
-| `SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS` | Graph model output ceiling; default `16000` |
+| `SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS` | Per-stage model timeout in seconds; default `120` |
+| `SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS` | Graph model output ceiling; default `6000` |
 | `GRAPH_ARTIFACT_PREFIX` | Private object-storage key namespace |
 | `CHAT_GUEST_DAILY_LIMIT` | Independent guest messages per UTC day; default `2` |
 | `CHAT_USER_DAILY_LIMIT` | Independent authenticated messages per UTC day; default `10` |
@@ -72,13 +76,17 @@ reports completion.
 | `CHAT_WEB_SEARCH_PROVIDER` | `tavily` by default; `openai` keeps the Responses fallback |
 | `CHAT_TAVILY_SEARCH_DEPTH` | Tavily relevance/cost mode; default `basic` uses one credit per query |
 | `CHAT_TAVILY_MAX_RESULTS` | Tavily candidates returned per query; default `5` |
-| `CHAT_EMBEDDING_MODEL` | Filing chunk embedding model |
-| `CHAT_EMBEDDING_DIMENSIONS` | pgvector embedding dimensions |
+| `CHAT_EMBEDDING_MODEL` | Filing chunk embedding model; default `nvidia/nemotron-3-embed-1b` |
+| `CHAT_EMBEDDING_DIMENSIONS` | pgvector half-vector dimensions; default `2048` |
 | `CHAT_MODEL_OVERRIDE` | Optional chat-specific model |
 | `CHAT_PROMPT_VERSION` | Persisted chat prompt identity |
 | `CHAT_ANSWER_SCHEMA_VERSION` | Persisted answer contract identity |
 | `CHAT_INDEX_SCHEMA_VERSION` | Filing-index contract identity |
 | `CHAT_WEB_ARTIFACT_PREFIX` | Private web artifact namespace; default `chat-web` |
+
+Graph precompute bypasses user Agent quota while retaining normal model-provider
+usage. Set `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=false` when automatic provider
+spend is undesirable.
 
 Use independent random values of at least 32 characters for every secret. The
 frontend and backend receive the same `GUEST_SIGNING_SECRET` and
@@ -87,8 +95,9 @@ frontend and backend receive the same `GUEST_SIGNING_SECRET` and
 The intelligence generator, supply-chain graph Agent, query rewriter, web-search
 router, and answer planner use the `LLM_*` endpoint. This supports
 OpenAI-compatible Chat Completions providers such as DeepSeek. Tavily performs
-web discovery, while the `OPENAI_*` endpoint supplies filing embeddings. Setting
-`CHAT_WEB_SEARCH_PROVIDER=openai` restores the OpenAI Responses search path.
+web discovery. Filing embeddings use `CHAT_EMBEDDING_*` when configured and
+otherwise fall back to `OPENAI_*`. Setting `CHAT_WEB_SEARCH_PROVIDER=openai`
+restores the OpenAI Responses search path.
 
 Example mixed-provider configuration:
 
@@ -96,6 +105,9 @@ Example mixed-provider configuration:
 OPENAI_API_KEY=replace-with-openai-key
 OPENAI_ORGANIZATION=replace-with-openai-organization
 OPENAI_BASE_URL=
+CHAT_EMBEDDING_API_KEY=
+CHAT_EMBEDDING_BASE_URL=https://embedding-gateway.example/v1
+CHAT_EMBEDDING_ORGANIZATION=
 LLM_API_KEY=replace-with-deepseek-key
 LLM_BASE_URL=https://api.deepseek.com
 LLM_STRUCTURED_OUTPUT_METHOD=json_mode
@@ -104,8 +116,12 @@ CHAT_WEB_SEARCH_PROVIDER=tavily
 CHAT_TAVILY_SEARCH_DEPTH=basic
 CHAT_TAVILY_MAX_RESULTS=5
 RESEARCH_MODEL=deepseek-v4-pro
-CHAT_MODEL_OVERRIDE=deepseek-chat
-SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=deepseek-v4-pro
+CHAT_MODEL_OVERRIDE=deepseek-v4-flash
+SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=deepseek-v4-flash
+SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=true
+CHAT_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
+CHAT_EMBEDDING_DIMENSIONS=2048
+CHAT_INDEX_SCHEMA_VERSION=filing-chunk.v2
 ```
 
 Keyless Tavily search is free and rate-limited. A free API key raises the

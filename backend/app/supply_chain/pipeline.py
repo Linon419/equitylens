@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -6,7 +7,10 @@ from app.core.errors import DomainError
 from app.models.job_model import IngestionJob
 from app.models.supply_chain_model import SupplyChainGraphSnapshot
 from app.supply_chain._pipeline_lifecycle import GraphPipelineLifecycle
-from app.supply_chain._pipeline_stages import SupplyChainStageRunner
+from app.supply_chain._pipeline_stages import (
+    SupplyChainStageRunner,
+    provisional_verification,
+)
 from app.supply_chain._pipeline_support import (
     PUBLIC_GRAPH_STATUSES,
     company_identity,
@@ -14,7 +18,7 @@ from app.supply_chain._pipeline_support import (
 )
 from app.supply_chain.collector import SourceCollectionError
 from app.supply_chain.pipeline_types import SupplyChainPipelineServices
-from app.supply_chain.repository import PublishGraphCommand
+from app.supply_chain.repository import PublishGraphCommand, PublishPreviewCommand
 from app.supply_chain.schemas import (
     AcceptedGraph,
     CompanyIdentity,
@@ -23,6 +27,7 @@ from app.supply_chain.schemas import (
     OfficialSourceDocument,
     SourcePlan,
 )
+from app.supply_chain.source_planner import select_deterministic_sources
 
 __all__ = [
     "SupplyChainGraphPipeline",
@@ -49,28 +54,30 @@ class SupplyChainGraphPipeline:
         ] = {}
 
     async def run(self, job_id: UUID) -> SupplyChainGraphSnapshot:
-        await self.collect(job_id)
-        completed = self._terminal(job_id)
-        if completed is not None:
-            return completed
+        collected = await self.collect(job_id)
+        if self._is_enriched(collected):
+            return collected
+        if self._is_pending(collected):
+            return await self.enrich(job_id)
         await self.extract(job_id)
         await self.resolve(job_id)
-        await self.verify(job_id)
-        await self.localize(job_id)
-        result = await self.publish(job_id)
-        assert isinstance(result, SupplyChainGraphSnapshot)
-        return result
+        preview = await self.preview(job_id)
+        return await self.enrich(job_id) if self._enrichment_ready(preview) else preview
 
     def is_step_complete(self, job_id: UUID, step: str) -> bool:
         job = self._job(job_id)
-        if self._lifecycle.completed_snapshot(job) is not None:
+        snapshot = self._lifecycle.snapshot(job.graph_snapshot_id)
+        if step == "preview":
+            return snapshot is not None and self._is_pending(snapshot)
+        if step == "enrich":
+            return snapshot is not None and self._is_enriched(snapshot)
+        if self._is_enriched(snapshot):
             return True
         if step == "publish":
             return False
         artifact = _STEP_ARTIFACTS.get(step)
         if artifact is None:
             raise DomainError("GRAPH_STEP_INVALID", 422)
-        snapshot = self._lifecycle.snapshot(job.graph_snapshot_id)
         return snapshot is not None and self._stage(snapshot, artifact) is not None
 
     def resume_retry(self, job_id: UUID) -> None:
@@ -81,9 +88,20 @@ class SupplyChainGraphPipeline:
     async def collect(self, job_id: UUID) -> SupplyChainGraphSnapshot:
         job = self._job(job_id)
         completed = self._lifecycle.completed_snapshot(job)
-        if completed is not None:
+        if completed is not None and self._is_enriched(completed):
             return completed
         linked = self._lifecycle.snapshot(job.graph_snapshot_id)
+        if linked is not None and self._is_enriched(linked):
+            return linked
+        if linked is not None and self._is_pending(linked):
+            if job.state == "failed":
+                self._lifecycle.resume_retry(job.id)
+                job = self._job(job_id)
+            return (
+                linked
+                if job.state == "completed"
+                else self._lifecycle.complete(job, linked)
+            )
         if linked is not None and self._stage(linked, "source_plan") is not None:
             self._lifecycle.revive_snapshot(linked)
             return linked
@@ -92,8 +110,12 @@ class SupplyChainGraphPipeline:
             identity = company_identity(company)
             self._lifecycle.advance_to(job, "collecting")
             tools = await self.services.collector.prepare_catalog(company=identity)
-            plan = await self.services.agent.plan_sources(company=identity, tools=tools)
-            sources = tools.selected_documents(plan.selected_source_ids)
+            selection = await select_deterministic_sources(
+                company=identity,
+                tools=tools,
+            )
+            plan = selection.plan
+            sources = selection.documents
             self._require_sources(sources)
             snapshot = self._lifecycle.snapshot_for_sources(company, sources)
             self._lifecycle.link_snapshot(job, snapshot)
@@ -176,6 +198,105 @@ class SupplyChainGraphPipeline:
             self._lifecycle.fail(job_id, "verifying", error)
             raise
 
+    async def preview(self, job_id: UUID) -> SupplyChainGraphSnapshot:
+        job, snapshot, completed = self._stage_context(job_id)
+        if completed is not None:
+            return completed
+        if self._is_pending(snapshot):
+            return snapshot
+        try:
+            resolved = self._required_stage(snapshot, "resolved", GraphDraft)
+            _, sources = await self._sources(job, snapshot)
+            self._lifecycle.advance_to(job, "verifying")
+            provisional = provisional_verification(resolved)
+            self.services.repository.save_stage(
+                snapshot.id,
+                stage="preview_verification",
+                payload=provisional,
+            )
+            accepted = self._stages.accepted_graph(
+                snapshot,
+                resolved,
+                provisional,
+                sources,
+                stage="preview_accepted",
+            )
+            preview = accepted.model_copy(
+                update={
+                    "status": "insufficient_evidence",
+                    "public_edges": [],
+                    "potential_edges": [
+                        edge.model_copy(update={"evidence_status": "potential"})
+                        for edge in [*accepted.public_edges, *accepted.potential_edges]
+                    ],
+                    "reason_codes": [
+                        *dict.fromkeys(
+                            [*accepted.reason_codes, "BACKGROUND_VERIFICATION_PENDING"]
+                        )
+                    ],
+                }
+            )
+            self.services.repository.save_stage(
+                snapshot.id,
+                stage="preview",
+                payload=preview,
+            )
+            localization = await self._stages.localization(
+                snapshot,
+                preview,
+                stage="preview_localization",
+                allow_fallback=True,
+            )
+            published = self.services.repository.publish_preview(
+                PublishPreviewCommand(
+                    snapshot_id=snapshot.id,
+                    graph=preview,
+                    localization=localization,
+                    now=self._lifecycle.now(),
+                )
+            )
+            return self._lifecycle.complete(job, published)
+        except Exception as error:
+            self._lifecycle.fail(job_id, "verifying", error)
+            raise
+
+    async def enrich(self, job_id: UUID) -> SupplyChainGraphSnapshot:
+        job = self._job(job_id)
+        snapshot = self._lifecycle.snapshot(job.graph_snapshot_id)
+        if snapshot is None:
+            raise DomainError("GRAPH_SNAPSHOT_NOT_FOUND", 404)
+        if self._is_enriched(snapshot):
+            return snapshot
+        if not self._is_pending(snapshot):
+            raise DomainError("GRAPH_ENRICHMENT_NOT_PENDING", 409)
+        resolved = self._required_stage(snapshot, "resolved", GraphDraft)
+        _, sources = await self._sources(job, snapshot)
+        verification = await self._stages.enrichment_verification(
+            snapshot,
+            resolved,
+            sources,
+        )
+        graph = self._stages.accepted_graph(
+            snapshot,
+            resolved,
+            verification,
+            sources,
+            stage="enriched_accepted",
+        )
+        localization = await self._stages.localization(
+            snapshot,
+            graph,
+            stage="enriched_localization",
+        )
+        return self.services.repository.replace_pending(
+            PublishGraphCommand(
+                snapshot_id=snapshot.id,
+                graph=graph,
+                localization=localization,
+                now=self._lifecycle.now(),
+            )
+        )
+
     async def localize(
         self,
         job_id: UUID,
@@ -226,9 +347,13 @@ class SupplyChainGraphPipeline:
         plan = self._required_stage(snapshot, "source_plan", SourcePlan)
         identity = company_identity(self._lifecycle.company(job))
         tools = await self.services.collector.prepare_catalog(company=identity)
-        for source_id in plan.selected_source_ids:
-            await tools.fetch_official_source(source_id=source_id)
-        sources = tools.selected_documents(plan.selected_source_ids)
+        results = await asyncio.gather(
+            *(
+                tools.fetch_official_source(source_id=source_id)
+                for source_id in plan.selected_source_ids
+            )
+        )
+        sources = list(results)
         self._require_sources(sources)
         if source_fingerprint(sources) != snapshot.source_fingerprint:
             raise SourceCollectionError("SOURCE_VERSION_CHANGED", retryable=True)
@@ -244,12 +369,13 @@ class SupplyChainGraphPipeline:
         SupplyChainGraphSnapshot | None,
     ]:
         job = self._job(job_id)
-        completed = self._lifecycle.completed_snapshot(job)
-        if completed is not None:
-            return job, completed, completed
         snapshot = self._lifecycle.snapshot(job.graph_snapshot_id)
         if snapshot is None:
             raise DomainError("GRAPH_SNAPSHOT_NOT_FOUND", 404)
+        if self._is_enriched(snapshot):
+            completed = self._lifecycle.completed_snapshot(job)
+            assert completed is not None
+            return job, completed, completed
         self._lifecycle.revive_snapshot(snapshot)
         return job, snapshot, None
 
@@ -259,7 +385,31 @@ class SupplyChainGraphPipeline:
         return job
 
     def _terminal(self, job_id: UUID) -> SupplyChainGraphSnapshot | None:
-        return self._lifecycle.completed_snapshot(self._job(job_id))
+        job = self._job(job_id)
+        snapshot = self._lifecycle.snapshot(job.graph_snapshot_id)
+        return snapshot if self._is_enriched(snapshot) else None
+
+    @staticmethod
+    def _is_pending(snapshot: SupplyChainGraphSnapshot | None) -> bool:
+        return bool(
+            snapshot is not None
+            and snapshot.status == "insufficient_evidence"
+            and snapshot.content_en.get("enrichment_status") == "pending"
+            and snapshot.content_zh.get("enrichment_status") == "pending"
+        )
+
+    @staticmethod
+    def _is_enriched(snapshot: SupplyChainGraphSnapshot | None) -> bool:
+        return bool(
+            snapshot is not None
+            and snapshot.status in PUBLIC_GRAPH_STATUSES
+            and snapshot.content_en.get("enrichment_status") == "complete"
+            and snapshot.content_zh.get("enrichment_status") == "complete"
+        )
+
+    @classmethod
+    def _enrichment_ready(cls, snapshot: SupplyChainGraphSnapshot) -> bool:
+        return cls._is_pending(snapshot)
 
     def _stage(
         self,

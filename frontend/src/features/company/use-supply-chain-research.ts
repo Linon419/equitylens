@@ -32,7 +32,9 @@ export function useSupplyChainResearch({
   const [graph, setGraph] = useState(initialGraph);
   const [quota, setQuota] = useState(initialGraph?.quota ?? initialQuota ?? null);
   const [job, setJob] = useState<IngestionJob | null>(initialGraph?.refresh_job ?? null);
-  const [pollMode, setPollMode] = useState<PollMode>(initialGraph?.refresh_job ? "job" : null);
+  const [pollMode, setPollMode] = useState<PollMode>(() =>
+    initialPollMode(initialGraph),
+  );
   const [pollVersion, setPollVersion] = useState(0);
   const [pending, setPending] = useState(false);
   const [requestError, setRequestError] = useState(false);
@@ -45,7 +47,7 @@ export function useSupplyChainResearch({
     setSyncedInitialGraph(initialGraph);
     setGraph(initialGraph);
     setJob(initialGraph?.refresh_job ?? null);
-    setPollMode(initialGraph?.refresh_job ? "job" : null);
+    setPollMode(initialPollMode(initialGraph));
     setRequestError(false);
     setLimitReached(false);
     if (initialGraph) setQuota(initialGraph.quota);
@@ -111,22 +113,22 @@ export function useSupplyChainResearch({
     const timer = window.setTimeout(async () => {
       try {
         if (pollMode === "graph") {
-          const previousSnapshot = graph?.snapshot.id;
           let nextGraph: SupplyChainGraphResponse;
           try {
             nextGraph = await reloadGraph(controller.signal);
           } catch (error) {
             if (error instanceof GraphNotFoundError) {
-              setPollVersion((current) => current + 1);
+              setRequestError(true);
+              setPollMode(null);
               return;
             }
             throw error;
           }
-          if (nextGraph.snapshot.id !== previousSnapshot || !nextGraph.refresh_job) {
-            setJob(nextGraph.refresh_job);
-            setPollMode(nextGraph.refresh_job ? "job" : null);
-          } else {
+          setJob(nextGraph.refresh_job);
+          if (nextGraph.snapshot.enrichment_status === "pending") {
             setPollVersion((current) => current + 1);
+          } else {
+            setPollMode(null);
           }
           return;
         }
@@ -137,12 +139,13 @@ export function useSupplyChainResearch({
         if (!response.ok) throw new Error("job poll failed");
         const nextJob = parseResearchResponse("job", await response.json());
         if (nextJob.state === "completed" && nextJob.graph_snapshot_id) {
-          await reloadGraph(controller.signal);
-          setJob(null);
-          setPollMode(null);
+          const nextGraph = await reloadGraph(controller.signal);
+          setJob(nextGraph.refresh_job);
+          setPollMode(initialPollMode(nextGraph));
         } else if (nextJob.state === "failed") {
+          let nextGraph: SupplyChainGraphResponse | null = null;
           try {
-            await reloadGraph(controller.signal);
+            nextGraph = await reloadGraph(controller.signal);
           } catch (error) {
             if (isAbortError(error)) throw error;
             try {
@@ -152,8 +155,8 @@ export function useSupplyChainResearch({
               setRequestError(true);
             }
           }
-          setJob(nextJob);
-          setPollMode(null);
+          setJob(nextGraph?.refresh_job ?? nextJob);
+          setPollMode(nextGraph ? initialPollMode(nextGraph) : null);
         } else {
           setJob(nextJob);
         }
@@ -197,11 +200,13 @@ export function useSupplyChainResearch({
 
   async function handleSyncResponse(payload: GraphSyncResponse) {
     if (payload.status === "reused_snapshot") {
-      await reloadGraph();
+      const nextGraph = await reloadGraph();
+      setJob(nextGraph.refresh_job);
+      setPollMode(initialPollMode(nextGraph));
       return;
     }
     setJob(payload.job);
-    setPollMode(payload.status === "active_job" ? "graph" : "job");
+    setPollMode("job");
     setPollVersion((current) => current + 1);
   }
 
@@ -240,4 +245,12 @@ export function isTerminalGraphJob(state: JobStatus) {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
+}
+
+function initialPollMode(graph: SupplyChainGraphResponse | null): PollMode {
+  if (graph?.snapshot.enrichment_status === "pending") return "graph";
+  if (graph?.refresh_job && !isTerminalGraphJob(graph.refresh_job.state)) {
+    return "job";
+  }
+  return null;
 }

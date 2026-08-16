@@ -4,9 +4,8 @@ const STEPS = [
   "collect",
   "extract",
   "resolve",
-  "verify",
-  "localize",
-  "publish",
+  "preview",
+  "enrich",
 ] as const;
 
 type SupplyChainGraphStep = (typeof STEPS)[number];

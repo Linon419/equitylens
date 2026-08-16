@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         GraphVersionKey,
         PersistedGraph,
         PublishGraphCommand,
+        PublishPreviewCommand,
     )
 
 
@@ -136,6 +137,16 @@ class SupplyChainGraphRepository(Protocol):
     ) -> dict[str, object] | None: ...
 
     def publish(self, command: PublishGraphCommand) -> SupplyChainGraphSnapshot: ...
+
+    def publish_preview(
+        self,
+        command: PublishPreviewCommand,
+    ) -> SupplyChainGraphSnapshot: ...
+
+    def replace_pending(
+        self,
+        command: PublishGraphCommand,
+    ) -> SupplyChainGraphSnapshot: ...
 
     def load_public(self, snapshot_id: UUID) -> PersistedGraph: ...
 

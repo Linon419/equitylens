@@ -64,6 +64,9 @@ def serialize_graph(
         snapshot=PublicGraphSnapshotSummary(
             id=snapshot.id,
             status=snapshot.status,
+            enrichment_status=str(
+                snapshot.content_en.get("enrichment_status", "complete")
+            ),
             symbol=company.symbol,
             model_id=snapshot.model_id,
             focus_node_key=focus_key,

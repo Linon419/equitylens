@@ -30,6 +30,9 @@ def recording_clients(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict[str, An
             OPENAI_API_KEY="openai-key",
             OPENAI_BASE_URL="https://api.openai.com/v1",
             OPENAI_ORGANIZATION="openai-organization",
+            CHAT_EMBEDDING_API_KEY_VALUE="openai-key",
+            CHAT_EMBEDDING_BASE_URL_VALUE="https://api.openai.com/v1",
+            CHAT_EMBEDDING_ORGANIZATION_VALUE="openai-organization",
         ),
     )
     return recorded
@@ -49,6 +52,24 @@ def test_chat_model_uses_the_configured_llm_endpoint(
     }
 
 
+def test_fast_chat_model_disables_thinking_for_deepseek_v4(
+    recording_clients: dict[str, dict[str, Any]],
+) -> None:
+    ai_clients.create_fast_chat_model(
+        model="deepseek-v4-flash",
+        temperature=0,
+    )
+
+    assert recording_clients["chat"] == {
+        "api_key": "deepseek-key",
+        "base_url": "https://api.deepseek.com",
+        "organization": None,
+        "model": "deepseek-v4-flash",
+        "temperature": 0,
+        "extra_body": {"thinking": {"type": "disabled"}},
+    }
+
+
 def test_embeddings_keep_the_openai_endpoint(
     recording_clients: dict[str, dict[str, Any]],
 ) -> None:
@@ -59,6 +80,49 @@ def test_embeddings_keep_the_openai_endpoint(
         "base_url": "https://api.openai.com/v1",
         "organization": "openai-organization",
         "model": "text-embedding-3-small",
+    }
+
+
+def test_nvidia_embeddings_send_text_instead_of_openai_token_ids(
+    recording_clients: dict[str, dict[str, Any]],
+) -> None:
+    ai_clients.create_embedding_model(
+        model="nvidia/nemotron-3-embed-1b",
+        dimensions=2_048,
+    )
+
+    assert recording_clients["embeddings"] == {
+        "api_key": "openai-key",
+        "base_url": "https://api.openai.com/v1",
+        "organization": "openai-organization",
+        "model": "nvidia/nemotron-3-embed-1b",
+        "dimensions": 2_048,
+        "check_embedding_ctx_length": False,
+    }
+
+
+def test_embeddings_use_the_dedicated_endpoint_override(
+    recording_clients: dict[str, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        ai_clients,
+        "settings",
+        SimpleNamespace(
+            CHAT_EMBEDDING_API_KEY_VALUE="embedding-key",
+            CHAT_EMBEDDING_BASE_URL_VALUE="https://embedding.example/v1",
+            CHAT_EMBEDDING_ORGANIZATION_VALUE=None,
+        ),
+    )
+
+    ai_clients.create_embedding_model(model="nvidia/nemotron-3-embed-1b")
+
+    assert recording_clients["embeddings"] == {
+        "api_key": "embedding-key",
+        "base_url": "https://embedding.example/v1",
+        "organization": None,
+        "model": "nvidia/nemotron-3-embed-1b",
+        "check_embedding_ctx_length": False,
     }
 
 

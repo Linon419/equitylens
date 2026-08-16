@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from uuid import UUID
 
 from rq import Retry
 
@@ -94,6 +95,7 @@ def test_task_executes_durable_steps_in_order(monkeypatch) -> None:
 
 def test_filing_index_task_runs_shared_pipeline(monkeypatch) -> None:
     pipeline = FakeGraphPipeline()
+    triggered: list[str] = []
 
     @asynccontextmanager
     async def context(job_id):
@@ -101,10 +103,19 @@ def test_filing_index_task_runs_shared_pipeline(monkeypatch) -> None:
 
     monkeypatch.setattr("app.jobs.tasks.filing_index_pipeline_context", context)
 
+    async def trigger(job_id) -> None:
+        triggered.append(str(job_id))
+
+    monkeypatch.setattr(
+        "app.jobs.tasks._trigger_system_graph_precompute",
+        trigger,
+    )
+
     result = run_filing_index("11111111-1111-4111-8111-111111111111")
 
     assert result is None
     assert len(pipeline.job_ids) == 1
+    assert triggered == ["11111111-1111-4111-8111-111111111111"]
 
 
 def test_task_returns_bounded_retry_for_retryable_failure(monkeypatch) -> None:
@@ -143,17 +154,63 @@ def test_graph_task_runs_complete_agent_pipeline(monkeypatch) -> None:
     ]
 
 
+def test_graph_task_captures_snapshot_id_before_context_closes(monkeypatch) -> None:
+    class ExpiringSnapshot:
+        active = True
+
+        @property
+        def id(self) -> UUID:
+            if not self.active:
+                raise RuntimeError("snapshot is detached")
+            return UUID("22222222-2222-4222-8222-222222222222")
+
+    snapshot = ExpiringSnapshot()
+
+    class SnapshotPipeline:
+        async def run(self, job_id):
+            return snapshot
+
+    @asynccontextmanager
+    async def context(job_id):
+        try:
+            yield SnapshotPipeline()
+        finally:
+            snapshot.active = False
+
+    verified: list[UUID] = []
+
+    async def reverse_verification(snapshot_id: UUID) -> None:
+        verified.append(snapshot_id)
+
+    monkeypatch.setattr("app.jobs.tasks.graph_pipeline_context", context)
+    monkeypatch.setattr(
+        "app.jobs.tasks._run_reverse_verification",
+        reverse_verification,
+    )
+
+    result = run_supply_chain_graph("11111111-1111-4111-8111-111111111111")
+
+    assert result is None
+    assert verified == [UUID("22222222-2222-4222-8222-222222222222")]
+
+
 def test_graph_task_returns_retry_for_retryable_agent_failure(monkeypatch) -> None:
     pipeline = FakeGraphPipeline(
         SupplyChainAgentError("AGENT_PROVIDER_UNAVAILABLE", retryable=True)
     )
     install_graph_pipeline(monkeypatch, pipeline)
+    scheduled: list[str] = []
+    monkeypatch.setattr(
+        "app.jobs.tasks._prepare_graph_retry",
+        lambda job_id: scheduled.append(str(job_id)),
+    )
 
     result = run_supply_chain_graph("11111111-1111-4111-8111-111111111111")
 
     assert isinstance(result, Retry)
     assert result.max == 3
     assert result.intervals == [30, 120, 300]
+    assert scheduled == ["11111111-1111-4111-8111-111111111111"]
 
 
 def test_graph_task_stops_retrying_fatal_agent_failure(monkeypatch) -> None:
@@ -204,3 +261,32 @@ def test_graph_worker_retry_rereserves_quota_and_resumes_prior_stage(
     assert job.current_step == "verifying"
     assert job.attempt_count == 1
     assert repository.lease_for_job(job.id).state == "reserved"
+
+
+def test_system_graph_worker_retry_skips_quota_and_resumes_prior_stage(
+    job_session,
+    job_company,
+) -> None:
+    now = datetime(2026, 7, 14, 12, tzinfo=UTC)
+    job = IngestionJob(
+        job_type="supply_chain_graph",
+        company_id=job_company.id,
+        requested_by_type="system",
+        requested_by_hash="s" * 64,
+        deduplication_key="worker-retry-system-graph",
+        state="failed",
+        current_step="localizing",
+        error_code="AGENT_PROVIDER_UNAVAILABLE",
+        retry_eligible=True,
+        created_at=now,
+        updated_at=now,
+    )
+    job_session.add(job)
+    job_session.commit()
+
+    _prepare_retry(job_session, job.id)
+
+    job_session.refresh(job)
+    assert job.state == "verifying"
+    assert job.current_step == "verifying"
+    assert job.attempt_count == 1

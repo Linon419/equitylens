@@ -77,6 +77,25 @@ def test_dispatch_failure_can_retry_without_consuming_quota(phase_2_api) -> None
     assert quota.json()["used"] == 1
 
 
+def test_supply_chain_job_status_is_shared_across_guests(phase_2_api) -> None:
+    first_headers = guest_headers(GUEST_ONE)
+    second_headers = guest_headers(GUEST_TWO, "b" * 64)
+    accepted = phase_2_api.client.post(
+        "/api/v1/companies/AAPL/supply-chain-graph/sync",
+        json={"force_refresh": False},
+        headers=first_headers,
+    )
+    job_id = accepted.json()["job"]["id"]
+
+    visible = phase_2_api.client.get(
+        f"/api/v1/jobs/{job_id}",
+        headers=second_headers,
+    )
+
+    assert visible.status_code == 200
+    assert visible.json()["result_kind"] == "supply_chain_graph"
+
+
 def test_agent_endpoints_require_guest_assertion_or_user_token(phase_2_api) -> None:
     response = phase_2_api.client.get("/api/v1/agent-quota")
 

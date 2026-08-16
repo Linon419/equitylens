@@ -72,8 +72,8 @@ async def synchronize_filing_index(
         .with_for_update()
     ).first()
     if existing is not None:
+        now = _as_utc(services.now or datetime.now(UTC))
         if _recoverable(existing):
-            now = _as_utc(services.now or datetime.now(UTC))
             _reset_for_retry(existing, now)
             session.add(existing)
             session.commit()
@@ -83,6 +83,7 @@ async def synchronize_filing_index(
                 status="accepted",
                 job=JobPublic.from_job(existing, company.symbol),
             )
+        await _dispatch(session, existing, services.job_backend, now)
         return FilingIndexSyncResponse(
             status="active_job",
             job=JobPublic.from_job(existing, company.symbol),

@@ -21,7 +21,7 @@ from app.supply_chain.collector import (
     SourceCollectionError,
     extract_official_text,
 )
-from app.supply_chain.schemas import CompanyIdentity
+from app.supply_chain.schemas import CompanyIdentity, OfficialSourceDocument
 from app.supply_chain.source_policy import PinnedDnsTransport, PinningHostResolver
 
 
@@ -167,6 +167,7 @@ async def prepared_tools(
     monotonic: Callable[[], float] | None = None,
     sleeper: Callable[[float], Any] | None = None,
     pdf_text_extractor: Callable[[bytes], str] | None = None,
+    preloaded_documents: tuple[OfficialSourceDocument, ...] = (),
 ):
     store = InMemoryGraphArtifactStore()
     resolver = PublicResolver()
@@ -190,10 +191,53 @@ async def prepared_tools(
         max_decompression_ratio=max_decompression_ratio,
         min_host_interval=min_host_interval,
         pdf_text_extractor=pdf_text_extractor,
+        preloaded_documents=preloaded_documents,
         **collector_kwargs,
     )
     tools = await collector.prepare_catalog(company=company(*hosts))
     return tools, client, store, resolver, provider
+
+
+@pytest.mark.anyio
+async def test_preloaded_filing_sections_skip_duplicate_sec_download() -> None:
+    filing_url = (
+        "https://www.sec.gov/Archives/edgar/data/320193/"
+        "000032019325000001/aapl-1.htm"
+    )
+    document = OfficialSourceDocument(
+        source_id="cached-filing:test",
+        source_key="sec:0000320193:10-k:000032019325000001",
+        source_type="sec_filing",
+        publisher="U.S. Securities and Exchange Commission",
+        title="Apple Inc. 10-K cached sections",
+        canonical_url=filing_url,
+        published_at="2025-10-31",
+        content_hash=hashlib.sha256(b"cached filing sections").hexdigest(),
+        artifact_key="filing-cache/test.gz",
+        content_type="text/plain",
+        body_text="Cached filing sections with supplier and customer evidence.",
+    )
+    tools, client, _, _, provider = await prepared_tools(
+        payload=submissions(),
+        handler=response_handler({}),
+        preloaded_documents=(document,),
+    )
+    try:
+        sources = await tools.list_official_sources(
+            company=company("apple.example.com"),
+            query="suppliers",
+            source_types=("sec_filing",),
+        )
+        selected = next(
+            source for source in sources if source.source_id == document.source_id
+        )
+
+        fetched = await tools.fetch_official_source(source_id=selected.source_id)
+
+        assert fetched == document
+        assert provider.download_calls == []
+    finally:
+        await client.aclose()
 
 
 @pytest.mark.anyio

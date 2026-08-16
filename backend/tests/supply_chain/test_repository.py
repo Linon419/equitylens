@@ -11,12 +11,14 @@ from app.models.supply_chain_model import (
     SupplyChainGraphNode,
     SupplyChainGraphSnapshot,
 )
+from app.supply_chain._pipeline_stages import fallback_localization
 from app.supply_chain.repository import (
     CreateWorkingSnapshotCommand,
     GraphPublicationError,
     GraphVersionConflict,
     GraphVersionKey,
     PublishGraphCommand,
+    PublishPreviewCommand,
     SqlSupplyChainGraphRepository,
 )
 from app.supply_chain.schemas import (
@@ -118,6 +120,138 @@ def test_publish_writes_normalized_graph_and_citations_atomically(
     assert snapshot.content_en["internal_edges"]
     assert snapshot.content_en["rejected_edges"]
     assert snapshot.content_zh["internal_edges"]
+
+
+def test_preview_publishes_pending_potential_edges_then_replaces_same_snapshot(
+    session: Session,
+    company: Company,
+    source_documents: list[OfficialSourceDocument],
+    accepted_graph: AcceptedGraph,
+    graph_localization: GraphLocalization,
+) -> None:
+    repository = SqlSupplyChainGraphRepository(session)
+    working = repository.create_working_snapshot(
+        working_command(company, source_documents)
+    )
+    preview_graph = accepted_graph.model_copy(
+        update={
+            "status": "insufficient_evidence",
+            "public_edges": [],
+            "potential_edges": [
+                edge.model_copy(update={"evidence_status": "potential"})
+                for edge in [
+                    *accepted_graph.public_edges,
+                    *accepted_graph.potential_edges,
+                ]
+            ],
+            "reason_codes": ["BACKGROUND_VERIFICATION_PENDING"],
+        }
+    )
+
+    preview = repository.publish_preview(
+        PublishPreviewCommand(
+            snapshot_id=working.id,
+            graph=preview_graph,
+            localization=fallback_localization(preview_graph),
+            now=NOW,
+        )
+    )
+
+    assert preview.id == working.id
+    assert preview.status == "insufficient_evidence"
+    assert preview.content_en["enrichment_status"] == "pending"
+    assert preview.content_zh["enrichment_status"] == "pending"
+    assert preview.verified_at is None
+    assert all(
+        edge.evidence_status == "potential"
+        for edge in repository.load_public(preview.id).edges
+    )
+
+    enriched = repository.replace_pending(
+        PublishGraphCommand(
+            snapshot_id=preview.id,
+            graph=accepted_graph,
+            localization=graph_localization,
+            now=NOW,
+        )
+    )
+
+    assert enriched.id == preview.id
+    assert enriched.content_en["enrichment_status"] == "complete"
+    assert enriched.content_zh["enrichment_status"] == "complete"
+    assert enriched.verified_at is not None
+    assert enriched.verified_at.replace(tzinfo=UTC) == NOW
+    assert enriched.edge_count == len(accepted_graph.public_edges) + len(
+        accepted_graph.potential_edges
+    )
+
+
+def test_failed_pending_replacement_leaves_preview_readable(
+    session: Session,
+    company: Company,
+    source_documents: list[OfficialSourceDocument],
+    accepted_graph: AcceptedGraph,
+    graph_localization: GraphLocalization,
+) -> None:
+    repository = SqlSupplyChainGraphRepository(session)
+    working = repository.create_working_snapshot(
+        working_command(company, source_documents)
+    )
+    preview_graph = accepted_graph.model_copy(
+        update={
+            "status": "insufficient_evidence",
+            "public_edges": [],
+            "potential_edges": [
+                edge.model_copy(update={"evidence_status": "potential"})
+                for edge in [
+                    *accepted_graph.public_edges,
+                    *accepted_graph.potential_edges,
+                ]
+            ],
+        }
+    )
+    preview = repository.publish_preview(
+        PublishPreviewCommand(
+            snapshot_id=working.id,
+            graph=preview_graph,
+            localization=fallback_localization(preview_graph),
+            now=NOW,
+        )
+    )
+    original_edge_count = session.exec(
+        select(func.count(SupplyChainGraphEdge.id)).where(
+            SupplyChainGraphEdge.snapshot_id == preview.id
+        )
+    ).one()
+
+    original_writer = repository._write_graph_rows
+
+    def fail_writer(*args, **kwargs):
+        raise RuntimeError("injected enrichment failure")
+
+    repository._write_graph_rows = fail_writer
+    with pytest.raises(
+        GraphPublicationError,
+        match="GRAPH_ENRICHMENT_REPLACEMENT_FAILED",
+    ):
+        repository.replace_pending(
+            PublishGraphCommand(
+                snapshot_id=preview.id,
+                graph=accepted_graph,
+                localization=graph_localization,
+                now=NOW,
+            )
+        )
+    repository._write_graph_rows = original_writer
+
+    session.refresh(preview)
+    assert preview.status == "insufficient_evidence"
+    assert preview.content_en["enrichment_status"] == "pending"
+    assert session.exec(
+        select(func.count(SupplyChainGraphEdge.id)).where(
+            SupplyChainGraphEdge.snapshot_id == preview.id
+        )
+    ).one() == original_edge_count
 
 
 def test_failed_publication_keeps_previous_snapshot_readable(
@@ -306,7 +440,7 @@ def test_insufficient_evidence_snapshot_is_public_terminal_state(
     assert repository.latest_public(company.id).id == snapshot.id
 
 
-def test_completed_snapshot_remains_current_after_weaker_refresh(
+def test_latest_public_prefers_newer_pending_or_insufficient_snapshot(
     session: Session,
     company: Company,
     source_documents: list[OfficialSourceDocument],
@@ -338,4 +472,4 @@ def test_completed_snapshot_remains_current_after_weaker_refresh(
     current = repository.latest_public(company.id)
 
     assert current is not None
-    assert current.id == completed.id
+    assert current.id == weaker.id

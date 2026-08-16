@@ -188,6 +188,7 @@ def test_public_snapshot_matches_designed_api_shape() -> None:
         {
             "id": "00000000-0000-0000-0000-000000000001",
             "status": "completed",
+            "enrichment_status": "complete",
             "symbol": "AAPL",
             "model_id": "gpt-5-mini-2026-07-14",
             "focus_node_key": "company:0000320193",
@@ -211,6 +212,7 @@ def test_public_snapshot_rejects_numeric_evidence_coverage() -> None:
             {
                 "id": "00000000-0000-0000-0000-000000000001",
                 "status": "completed",
+                "enrichment_status": "complete",
                 "symbol": "AAPL",
                 "model_id": "gpt-5-mini-2026-07-14",
                 "focus_node_key": "company:0000320193",

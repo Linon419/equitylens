@@ -3,15 +3,21 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Response, status
+from loguru import logger
 
 from app.api.deps import (
     CompanyIntelligencePipelineDep,
     FilingIndexJobPipelineDep,
+    JobBackendDep,
     SessionDep,
     SupplyChainGraphPipelineDep,
 )
 from app.core.config import settings
 from app.core.errors import DomainError
+from app.jobs._graph_precompute import (
+    GraphPrecomputeServices,
+    precompute_supply_chain_graph,
+)
 from app.jobs.errors import PipelineStepError
 from app.jobs.state import has_reached
 from app.models.job_model import IngestionJob
@@ -21,7 +27,16 @@ from app.supply_chain.repository import GraphPublicationError
 
 router = APIRouter(prefix="/internal/jobs")
 Step = Literal["download", "parse", "index", "analyze", "verify", "localize"]
-GraphStep = Literal["collect", "extract", "resolve", "verify", "localize", "publish"]
+GraphStep = Literal[
+    "collect",
+    "extract",
+    "resolve",
+    "verify",
+    "localize",
+    "publish",
+    "preview",
+    "enrich",
+]
 TARGET_STATE = {
     "download": "downloading",
     "parse": "parsing",
@@ -94,6 +109,7 @@ async def _execute_filing_index(
     job_id: UUID,
     session: SessionDep,
     pipeline: FilingIndexJobPipelineDep,
+    backend: JobBackendDep,
     authorization: str | None,
     idempotency_key: str | None,
 ) -> Response:
@@ -109,6 +125,26 @@ async def _execute_filing_index(
         if job.state == "failed":
             pipeline.resume_retry(job_id)
         await pipeline.run(job_id)
+        job = session.get(IngestionJob, job_id)
+        if (
+            job is not None
+            and job.state == "completed"
+            and settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED
+        ):
+            try:
+                await precompute_supply_chain_graph(
+                    session,
+                    company_id=job.company_id,
+                    services=GraphPrecomputeServices(
+                        job_backend=backend,
+                        schema_version=settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
+                        prompt_version=settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION,
+                        model_id=settings.SUPPLY_CHAIN_GRAPH_MODEL,
+                        enabled=settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED,
+                    ),
+                )
+            except Exception:
+                logger.exception("Graph precompute failed for filing job {}", job_id)
     except PipelineStepError as error:
         raise DomainError(
             error.code,
@@ -236,6 +272,7 @@ async def filing_index(
     job_id: UUID,
     session: SessionDep,
     pipeline: FilingIndexJobPipelineDep,
+    backend: JobBackendDep,
     authorization: AuthorizationHeader = None,
     idempotency_key: IdempotencyHeader = None,
 ) -> Response:
@@ -243,6 +280,7 @@ async def filing_index(
         job_id,
         session,
         pipeline,
+        backend,
         authorization,
         idempotency_key,
     )

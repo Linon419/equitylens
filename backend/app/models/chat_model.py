@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy import (
     JSON,
     CheckConstraint,
@@ -293,7 +293,7 @@ class FilingChunk(SQLModel, table=True):
     chunk_schema_version: str = Field(max_length=64)
     embedding_model: str = Field(max_length=128)
     embedding: list[float] = Field(
-        sa_column=Column(Vector(1_536), nullable=False),
+        sa_column=Column(HALFVEC(2_048), nullable=False),
     )
     created_at: datetime = Field(
         default_factory=utc_now,
