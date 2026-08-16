@@ -60,6 +60,8 @@ export function MarketContext({
             {onAskContext ? (
               <button
                 aria-label={`${copy.ask}: ${label}`}
+                className="metric-ask"
+                title={`${copy.ask}: ${label}`}
                 type="button"
                 onClick={() => onAskContext({
                   key: `market_metric:${key}`,
@@ -71,13 +73,31 @@ export function MarketContext({
                   },
                 })}
               >
-                {copy.ask} ↗
+                <AskGlyph />
               </button>
             ) : null}
           </article>
         ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * The action repeats on every tile, so it reads as an icon rather than five
+ * identical links. The accessible name still names the specific metric.
+ */
+function AskGlyph() {
+  return (
+    <svg aria-hidden="true" fill="none" height="15" viewBox="0 0 16 16" width="15">
+      <path
+        d="M2 3.4A1.4 1.4 0 0 1 3.4 2h9.2A1.4 1.4 0 0 1 14 3.4v6.2a1.4 1.4 0 0 1-1.4 1.4H6.6L3.2 13.8V11h-.2A1.4 1.4 0 0 1 2 9.6V3.4Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.3"
+      />
+      <path d="M8 5v3.4M6.3 6.7h3.4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.3" />
+    </svg>
   );
 }
 
