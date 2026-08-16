@@ -217,6 +217,7 @@ export function ChatWorkbench({
           <MessageBubble
             copy={copy}
             key={message.id}
+            locale={locale}
             message={message}
             onRetry={() => void chat.retry(message.id)}
           />
@@ -323,10 +324,12 @@ export function ChatWorkbench({
 
 function MessageBubble({
   copy,
+  locale,
   message,
   onRetry,
 }: {
   copy: CompanyChatCopy;
+  locale: ChatLocale;
   message: ResearchUIMessage;
   onRetry: () => void;
 }) {
@@ -338,6 +341,7 @@ function MessageBubble({
         <div className="chat-message__body">
           <p>{messageText(message) || metadata.content}</p>
         </div>
+        <MessageTime copy={copy} locale={locale} value={metadata.createdAt} />
       </article>
     );
   }
@@ -349,6 +353,7 @@ function MessageBubble({
           <p>{errorCopy(metadata.errorCode ?? null, copy)}</p>
           <button type="button" onClick={onRetry}>{copy.retry}</button>
         </div>
+        <MessageTime copy={copy} locale={locale} value={metadata.createdAt} />
       </article>
     );
   }
@@ -363,6 +368,7 @@ function MessageBubble({
           <p>{metadata.content}</p>
           <MessageActions copy={copy} text={metadata.content ?? ""} />
         </div>
+        <MessageTime copy={copy} locale={locale} value={metadata.createdAt} />
       </article>
     );
   }
@@ -378,6 +384,7 @@ function MessageBubble({
         />
         <MessageActions copy={copy} text={metadata.content ?? ""} />
       </div>
+      <MessageTime copy={copy} locale={locale} value={metadata.createdAt} />
     </article>
   );
 }
@@ -389,6 +396,42 @@ function MessageBubble({
  */
 function MessageIdentity({ label }: { label: string }) {
   return <span className="sr-only">{label}</span>;
+}
+
+/**
+ * Per-message timestamp: a quiet clock under each bubble, formatted in the
+ * viewer's locale so the same thread reads naturally in either UI.
+ */
+function MessageTime({
+  copy,
+  locale,
+  value,
+}: {
+  copy: CompanyChatCopy;
+  locale: ChatLocale;
+  value?: string;
+}) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const time = formatMessageTime(date, locale);
+  return (
+    <time
+      aria-label={`${copy.sentAt} ${time}`}
+      className="chat-message__time"
+      dateTime={value}
+      title={`${copy.sentAt} ${date.toLocaleString(locale)}`}
+    >
+      {time}
+    </time>
+  );
+}
+
+function formatMessageTime(date: Date, locale: ChatLocale): string {
+  return date.toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function MessageActions({

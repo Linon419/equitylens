@@ -3,7 +3,7 @@ from typing import Any
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from openai import AsyncOpenAI
 
-from app.core.config import settings
+from app.core.config import ThinkingEffort, ThinkingMode, settings
 
 
 def create_chat_model(**kwargs: Any) -> ChatOpenAI:
@@ -23,7 +23,15 @@ def create_fast_chat_model(**kwargs: Any) -> ChatOpenAI:
         and settings.LLM_BASE_URL_VALUE.rstrip("/")
         == "https://api.deepseek.com"
     ):
-        kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+        if (
+            settings.LLM_THINKING == ThinkingMode.DISABLED
+            or settings.LLM_THINKING_EFFORT == ThinkingEffort.NONE
+        ):
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+        else:
+            kwargs["extra_body"] = {
+                "reasoning": {"effort": settings.LLM_THINKING_EFFORT.value}
+            }
     return create_chat_model(**kwargs)
 
 

@@ -599,7 +599,7 @@ def test_chat_answer_dependency_routes_custom_llm_to_chat_completions(
         recorded.update(kwargs)
         return chat_model
 
-    monkeypatch.setattr(deps, "create_chat_model", create_model)
+    monkeypatch.setattr(deps, "create_fast_chat_model", create_model)
     monkeypatch.setattr(deps.settings, "LLM_API_KEY", "deepseek-key")
     monkeypatch.setattr(deps.settings, "LLM_BASE_URL", "https://api.deepseek.com")
     monkeypatch.setattr(deps.settings, "RESEARCH_MODEL", "deepseek-v4-pro")
@@ -619,7 +619,7 @@ def test_chat_answer_dependency_routes_custom_llm_to_chat_completions(
         "temperature": 0,
         "timeout": 55,
         "max_tokens": 4_000,
-        "max_retries": 0,
+        "max_retries": 2,
     }
 
 
@@ -633,7 +633,7 @@ def test_chat_intent_dependency_routes_custom_llm_to_chat_completions(
         recorded.update(kwargs)
         return chat_model
 
-    monkeypatch.setattr(deps, "create_chat_model", create_model)
+    monkeypatch.setattr(deps, "create_fast_chat_model", create_model)
     monkeypatch.setattr(deps.settings, "LLM_API_KEY", "deepseek-key")
     monkeypatch.setattr(deps.settings, "LLM_BASE_URL", "https://api.deepseek.com")
     monkeypatch.setattr(deps.settings, "RESEARCH_MODEL", "deepseek-chat")

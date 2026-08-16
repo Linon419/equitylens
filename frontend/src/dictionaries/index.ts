@@ -15,7 +15,7 @@ const dictionaries = {
         "Start researching as a guest, or sign in to save companies, filings, notes, and evidence-backed conversations.",
       accessIndex: "ACCESS / GUEST + ACCOUNT",
       guest: "Continue as guest",
-      guestHint: "2 research messages per day · 7-day history",
+      guestHint: "10 research messages per day · 7-day history",
       accountDivider: "Save your research workspace",
       google: "Continue with Google",
       privacy:
@@ -107,7 +107,7 @@ const dictionaries = {
       description: "以游客身份立即开始研究，登录后可保存公司、财报、笔记和带有证据引用的对话。",
       accessIndex: "访问方式 / 游客 + 账户",
       guest: "以游客身份继续",
-      guestHint: "每天 2 次研究对话 · 历史保留 7 天",
+      guestHint: "每天 10 次研究对话 · 历史保留 7 天",
       accountDivider: "保存你的研究工作台",
       google: "使用 Google 继续",
       privacy: "EquityLens 使用安全浏览器 Cookie 保存应用会话。",

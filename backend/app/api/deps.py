@@ -680,7 +680,7 @@ def get_chat_retriever(
     embeddings: ChatEmbeddingProviderDep,
 ) -> HybridFilingRetriever:
     rewriter = OpenAIQueryRewriter(
-        create_chat_model(
+        create_fast_chat_model(
             model=settings.CHAT_MODEL,
             temperature=0,
             timeout=60,
@@ -763,7 +763,7 @@ async def get_chat_web_search_service(
         if settings.CHAT_WEB_SEARCH_PROVIDER.value == "tavily":
             provider_client = httpx.AsyncClient(timeout=30)
             provider = TavilyWebSearchProvider(
-                create_chat_model(
+                create_fast_chat_model(
                     model=settings.CHAT_MODEL,
                     temperature=0,
                     timeout=60,
@@ -849,12 +849,12 @@ def get_chat_answer_agent(
     if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
         return CitationBoundAnswerAgent(
             ChatCompletionsPlanningModel(
-                create_chat_model(
+                create_fast_chat_model(
                     model=settings.CHAT_MODEL,
                     temperature=0,
                     timeout=55,
                     max_tokens=4_000,
-                    max_retries=0,
+                    max_retries=2,
                 ),
                 model_id=settings.CHAT_MODEL,
                 structured_output_method=(settings.LLM_STRUCTURED_OUTPUT_METHOD.value),
@@ -882,7 +882,7 @@ def get_chat_intent_router(
     if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
         return ModelDirectedIntentRouter(
             ChatCompletionsRoutingModel(
-                create_chat_model(
+                create_fast_chat_model(
                     model=settings.CHAT_MODEL,
                     temperature=0,
                     timeout=15,

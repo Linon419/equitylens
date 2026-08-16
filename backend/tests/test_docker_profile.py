@@ -167,7 +167,7 @@ def test_environment_template_contains_placeholders_only() -> None:
     assert "SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=" in template
     assert "SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL=" in template
     assert "CHAT_INDEX_WORKFLOW_TRIGGER_URL=" in template
-    assert "CHAT_GUEST_DAILY_LIMIT=2" in template
+    assert "CHAT_GUEST_DAILY_LIMIT=10" in template
     assert "CHAT_USER_DAILY_LIMIT=10" in template
     assert "CHAT_GUEST_RETENTION_DAYS=7" in template
     assert "MINIO_ROOT_USER=replace-with-minio-root-user" in template

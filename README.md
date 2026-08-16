@@ -42,7 +42,7 @@ and six connected questions:
 
 1. What does the company sell, and which businesses drive revenue?
 2. Where does it sit in the industry value chain?
-3. What do its 10-K and 10-Q filings actually say?
+3. What does its 10-K filing actually say?
 4. How are revenue, margins, cash flow, and balance-sheet quality changing?
 5. How does the current price compare with earnings and peer valuations?
 6. Which primary source supports each conclusion?
@@ -75,7 +75,7 @@ reviewable without spending model or search credits.
 | Automated 10-K retrieval and durable analysis jobs | Available |
 | AI-generated supply-chain graph with verified and potential edges | Available |
 | Relationship evidence drawers with official-source excerpts | Available |
-| Guest two/day and authenticated ten/day Agent quotas | Available |
+| Guest ten/day and authenticated ten/day Agent quotas | Available |
 | Google sign-in, rotating sessions, and persistent watchlists | Available |
 | Citation-backed company research chat with durable citations | Available |
 | Configurable GPT-5.6 conversation, clarification, and research routing | Available |

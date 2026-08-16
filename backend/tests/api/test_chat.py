@@ -487,4 +487,4 @@ def test_retry_and_quota_routes_use_current_principal(chat_api) -> None:
     assert foreign.status_code == 404
     assert chat_api.chat.retries[0].assistant_message_id == assistant_id
     assert current_quota.status_code == 200
-    assert current_quota.json()["remaining"] == 2
+    assert current_quota.json()["remaining"] == 10

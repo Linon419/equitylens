@@ -235,6 +235,9 @@ class PreparedOfficialSourceTools:
         self._pdf_text_extractor = pdf_text_extractor
         self._source_limit = source_limit
         self._fetched = {document.source_id: document for document in initial_documents}
+        self._protected_ids = frozenset(
+            document.source_id for document in initial_documents
+        )
         self._remaining_total = total_source_bytes
         self._robots: dict[str, robotparser.RobotFileParser] = {}
         self._last_request: dict[str, float] = {}
@@ -290,6 +293,7 @@ class PreparedOfficialSourceTools:
             tuple(self._catalog.values()),
             limit=self._source_limit,
             discovery_ids=self._discovery_ids,
+            protected_ids=self._protected_ids,
         )
         self._catalog = {source.source_id: source for source in selected}
         self._filings = {
@@ -824,6 +828,7 @@ def _merge_preloaded_documents(
         tuple(merged),
         limit=limit,
         discovery_ids=discovery_ids,
+        protected_ids={source.source_id for source in metadata},
     )
     selected_ids = {source.source_id for source in selected}
     return (
@@ -886,28 +891,37 @@ def _select_catalog_sources(
     *,
     limit: int,
     discovery_ids: tuple[str, ...],
+    protected_ids: frozenset[str] = frozenset(),
 ) -> list[OfficialSourceMetadata]:
+    protected = [source for source in sources if source.source_id in protected_ids]
+    unprotected = [
+        source for source in sources if source.source_id not in protected_ids
+    ]
+    budget = max(0, limit - len(protected))
+    if budget <= 0:
+        return protected
     sec_sources = sorted(
-        (source for source in sources if source.source_type == "sec_filing"),
+        (source for source in unprotected if source.source_type == "sec_filing"),
         key=lambda source: (
             -(source.published_at.toordinal() if source.published_at else 0),
             source.source_id,
         ),
     )
     issuer_sources = sorted(
-        (source for source in sources if source.source_type != "sec_filing"),
+        (source for source in unprotected if source.source_type != "sec_filing"),
         key=lambda source: (
             source.source_id not in discovery_ids,
             source.source_type,
             source.source_id,
         ),
     )
-    issuer_limit = min(len(issuer_sources), max(1, limit // 2))
+    issuer_limit = min(len(issuer_sources), max(1, budget // 2))
     if sec_sources:
-        issuer_limit = min(issuer_limit, max(0, limit - 1))
+        issuer_limit = min(issuer_limit, max(0, budget - 1))
     selected = [
+        *protected,
         *issuer_sources[:issuer_limit],
-        *sec_sources[: limit - issuer_limit],
+        *sec_sources[: max(0, budget - issuer_limit)],
     ]
     if len(selected) < limit:
         remaining = limit - len(selected)

@@ -51,14 +51,14 @@ def build_service(chat_session, principal=GUEST):
     )
 
 
-def test_guest_receives_two_independent_daily_messages(chat_session) -> None:
+def test_guest_receives_ten_independent_daily_messages(chat_session) -> None:
     service, conversation = build_service(chat_session)
 
-    first = service.reserve(uuid4(), GUEST, conversation.id, now=NOW)
-    second = service.reserve(uuid4(), GUEST, conversation.id, now=NOW)
+    for index in range(10):
+        lease = service.reserve(uuid4(), GUEST, conversation.id, now=NOW)
+        assert lease.status.remaining == 9 - index
 
-    assert first.status.remaining == 1
-    assert second.status.remaining == 0
+    assert service.status(GUEST, now=NOW).remaining == 0
     with pytest.raises(ChatQuotaExceeded) as error:
         service.reserve(uuid4(), GUEST, conversation.id, now=NOW)
     assert error.value.code == "CHAT_DAILY_QUOTA_EXCEEDED"
@@ -92,7 +92,7 @@ def test_chat_quota_is_independent_from_agent_analysis_usage(chat_session) -> No
 
     lease = service.reserve(uuid4(), GUEST, conversation.id, now=NOW)
 
-    assert lease.status.remaining == 1
+    assert lease.status.remaining == 9
 
 
 def test_request_replay_is_idempotent_and_owner_scoped(chat_session) -> None:
@@ -123,7 +123,7 @@ def test_refund_is_idempotent_and_restores_allowance(chat_session) -> None:
         "CHAT_RETRIEVAL_FAILED",
         now=NOW,
     )
-    assert service.status(GUEST, now=NOW).remaining == 2
+    assert service.status(GUEST, now=NOW).remaining == 10
 
 
 @pytest.mark.parametrize("coverage", ["complete", "partial", "insufficient"])
@@ -201,9 +201,9 @@ def test_status_uses_utc_reset_boundary(chat_session) -> None:
     status = service.status(GUEST, now=NOW)
 
     assert status.resets_at == datetime(2026, 7, 16, tzinfo=UTC)
-    assert status.limit == 2
+    assert status.limit == 10
     assert status.used == 0
-    assert status.remaining == 2
+    assert status.remaining == 10
 
 
 def test_user_ledger_stores_stable_user_key(chat_session) -> None:
@@ -281,7 +281,7 @@ def test_concurrent_postgres_reservations_stop_at_guest_limit() -> None:
         with ThreadPoolExecutor(max_workers=12) as pool:
             accepted = list(pool.map(reserve_once, range(12)))
 
-        assert sum(accepted) == 2
+        assert sum(accepted) == 10
     finally:
         if schema_engine is not None:
             schema_engine.dispose()

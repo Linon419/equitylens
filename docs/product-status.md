@@ -35,7 +35,7 @@ Release stage: Phase 2 beta
     analysis, and Agent-directed Tavily discovery.
 14. Answers stream incrementally and persist with filing, market, financial,
     graph, and web citations that retain exact supporting excerpts.
-15. Guests receive two chat messages per UTC day in an independent quota pool;
+15. Guests receive ten chat messages per UTC day in an independent quota pool;
     authenticated users receive ten. Guest conversations expire after seven
     days, and retryable system failures refund quota idempotently.
 

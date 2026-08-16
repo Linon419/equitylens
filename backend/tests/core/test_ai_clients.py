@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from app.core import ai_clients
+from app.core.config import ThinkingEffort, ThinkingMode
 
 
 @pytest.fixture
@@ -27,6 +28,8 @@ def recording_clients(monkeypatch: pytest.MonkeyPatch) -> dict[str, dict[str, An
             LLM_API_KEY_VALUE="deepseek-key",
             LLM_BASE_URL_VALUE="https://api.deepseek.com",
             LLM_ORGANIZATION=None,
+            LLM_THINKING=ThinkingMode.DISABLED,
+            LLM_THINKING_EFFORT=ThinkingEffort.HIGH,
             OPENAI_API_KEY="openai-key",
             OPENAI_BASE_URL="https://api.openai.com/v1",
             OPENAI_ORGANIZATION="openai-organization",
@@ -55,6 +58,62 @@ def test_chat_model_uses_the_configured_llm_endpoint(
 def test_fast_chat_model_disables_thinking_for_deepseek_v4(
     recording_clients: dict[str, dict[str, Any]],
 ) -> None:
+    ai_clients.create_fast_chat_model(
+        model="deepseek-v4-flash",
+        temperature=0,
+    )
+
+    assert recording_clients["chat"] == {
+        "api_key": "deepseek-key",
+        "base_url": "https://api.deepseek.com",
+        "organization": None,
+        "model": "deepseek-v4-flash",
+        "temperature": 0,
+        "extra_body": {"thinking": {"type": "disabled"}},
+    }
+
+
+def test_fast_chat_model_sends_effort_when_thinking_enabled(
+    recording_clients: dict[str, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enabled_settings = SimpleNamespace(
+        LLM_API_KEY_VALUE="deepseek-key",
+        LLM_BASE_URL_VALUE="https://api.deepseek.com",
+        LLM_ORGANIZATION=None,
+        LLM_THINKING=ThinkingMode.ENABLED,
+        LLM_THINKING_EFFORT=ThinkingEffort.LOW,
+    )
+    monkeypatch.setattr(ai_clients, "settings", enabled_settings)
+
+    ai_clients.create_fast_chat_model(
+        model="deepseek-v4-flash",
+        temperature=0,
+    )
+
+    assert recording_clients["chat"] == {
+        "api_key": "deepseek-key",
+        "base_url": "https://api.deepseek.com",
+        "organization": None,
+        "model": "deepseek-v4-flash",
+        "temperature": 0,
+        "extra_body": {"reasoning": {"effort": "low"}},
+    }
+
+
+def test_fast_chat_model_effort_none_disables_thinking(
+    recording_clients: dict[str, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enabled_settings = SimpleNamespace(
+        LLM_API_KEY_VALUE="deepseek-key",
+        LLM_BASE_URL_VALUE="https://api.deepseek.com",
+        LLM_ORGANIZATION=None,
+        LLM_THINKING=ThinkingMode.ENABLED,
+        LLM_THINKING_EFFORT=ThinkingEffort.NONE,
+    )
+    monkeypatch.setattr(ai_clients, "settings", enabled_settings)
+
     ai_clients.create_fast_chat_model(
         model="deepseek-v4-flash",
         temperature=0,

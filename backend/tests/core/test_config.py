@@ -249,7 +249,7 @@ def test_chat_defaults_follow_approved_contract() -> None:
     )
 
     assert value.CHAT_MODEL == "gpt-5-mini"
-    assert value.CHAT_GUEST_DAILY_LIMIT == 2
+    assert value.CHAT_GUEST_DAILY_LIMIT == 10
     assert value.CHAT_USER_DAILY_LIMIT == 10
     assert value.CHAT_GUEST_RETENTION_DAYS == 7
     assert value.CHAT_MAX_MESSAGE_CHARS == 2_000

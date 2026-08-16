@@ -239,6 +239,80 @@ async def test_preloaded_filing_sections_skip_duplicate_sec_download() -> None:
     finally:
         await client.aclose()
 
+@pytest.mark.anyio
+async def test_preloaded_annual_filing_survives_recent_catalog_trimming() -> None:
+    # Regression: a cached annual filing (10-K) must stay in the catalog even
+    # when several newer SEC filings are present and the catalog is trimmed to a
+    # small recency-based limit. Otherwise the graph source planner never sees
+    # the annual report and falls back to a recent 8-K that carries no
+    # supply-chain evidence (the two-node Netflix fast-preview graph).
+    annual_url = (
+        "https://www.sec.gov/Archives/edgar/data/320193/"
+        "000032019326000003/nflx-20251231.htm"
+    )
+    annual = OfficialSourceDocument(
+        source_id="cached-filing:annual",
+        source_key="sec:0000320193:10-k:000032019326000003",
+        source_type="sec_filing",
+        publisher="U.S. Securities and Exchange Commission",
+        title="Apple Inc. 10-K cached sections",
+        canonical_url=annual_url,
+        published_at="2026-01-23",
+        content_hash=hashlib.sha256(b"cached annual filing").hexdigest(),
+        artifact_key="filing-cache/annual.gz",
+        content_type="text/plain",
+        body_text=(
+            "Annual report business description with supplier, customer, "
+            "and cloud infrastructure evidence."
+        ),
+    )
+    accessions = [f"0000320193-26-{index + 1:06d}" for index in range(6)]
+    payload = {
+        "cik": "0000320193",
+        "name": "Apple Inc.",
+        "website": "https://apple.example.com/investor/overview",
+        "investorWebsite": "https://apple.example.com/newsroom/releases",
+        "filings": {
+            "recent": {
+                "accessionNumber": accessions,
+                "filingDate": [f"2026-07-{index + 1:02d}" for index in range(6)],
+                "reportDate": ["2026-06-30"] * 6,
+                "form": ["8-K", "10-Q", "8-K", "10-Q", "8-K", "10-Q"],
+                "primaryDocument": [f"nflx-{index + 1}.htm" for index in range(6)],
+            }
+        },
+    }
+    bodies = {
+        "https://apple.example.com/investor/overview": (
+            b"Investor relations supply chain overview for official evidence.",
+            "text/plain",
+        ),
+        "https://apple.example.com/newsroom/releases": (
+            b'<html><body><h2>Newsroom</h2><a href="/newsroom/supplier-update">'
+            b"Official supplier press release</a></body></html>",
+            "text/html",
+        ),
+    }
+    tools, client, _, _, provider = await prepared_tools(
+        payload=payload,
+        handler=response_handler(bodies),
+        source_limit=6,
+        preloaded_documents=(annual,),
+    )
+    try:
+        sources = await tools.list_official_sources(
+            company=company("apple.example.com"),
+            query="suppliers",
+            source_types=("sec_filing",),
+        )
+        assert any(
+            source.source_id == annual.source_id for source in sources
+        ), "cached annual filing must survive recency-based catalog trimming"
+        assert provider.calls == 1
+    finally:
+        await client.aclose()
+
+
 
 @pytest.mark.anyio
 async def test_prepare_list_and_fetch_three_official_sources() -> None:

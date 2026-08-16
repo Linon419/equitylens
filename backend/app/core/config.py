@@ -49,6 +49,18 @@ class WebSearchProviderName(StrEnum):
     OPENAI = "openai"
 
 
+class ThinkingMode(StrEnum):
+    ENABLED = "enabled"
+    DISABLED = "disabled"
+
+
+class ThinkingEffort(StrEnum):
+    NONE = "none"
+    LOW = "low"
+    HIGH = "high"
+    MAX = "max"
+
+
 class TavilySearchDepth(StrEnum):
     BASIC = "basic"
     ADVANCED = "advanced"
@@ -93,6 +105,13 @@ class Settings(BaseSettings):
     LLM_STRUCTURED_OUTPUT_METHOD: StructuredOutputMethod = (
         StructuredOutputMethod.JSON_SCHEMA
     )
+    # DeepSeek reasoning toggle for fast model calls (chat, graph). Disabling
+    # thinking roughly halves latency on deepseek-v4-* models; enable for more
+    # deliberative answers at the cost of speed.
+    LLM_THINKING: ThinkingMode = ThinkingMode.DISABLED
+    # DeepSeek reasoning strength when LLM_THINKING=enabled: none/low/high/max
+    # (none disables thinking). Higher effort = deeper reasoning, slower answers.
+    LLM_THINKING_EFFORT: ThinkingEffort = ThinkingEffort.HIGH
     FIRST_SUPERUSER: str
     FIRST_SUPERUSER_PASSWORD: str
 
@@ -135,7 +154,7 @@ class Settings(BaseSettings):
     SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS: int = 120
     SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS: int = 6_000
     GRAPH_ARTIFACT_PREFIX: str = "supply-chain"
-    CHAT_GUEST_DAILY_LIMIT: int = 2
+    CHAT_GUEST_DAILY_LIMIT: int = 10
     CHAT_USER_DAILY_LIMIT: int = 10
     CHAT_GUEST_RETENTION_DAYS: int = 7
     CHAT_MAX_MESSAGE_CHARS: int = 2_000

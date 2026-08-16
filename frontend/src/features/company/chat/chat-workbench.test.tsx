@@ -86,6 +86,44 @@ describe("ChatWorkbench", () => {
     await waitFor(() => expect(conversationRequests).toBe(1));
   });
 
+  it("renders a localized timestamp on each restored message", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      if (path.endsWith("/conversations") && method === "GET") {
+        return Response.json([conversation()]);
+      }
+      if (path.includes("/messages") && method === "GET") {
+        return Response.json({
+          items: [
+            historicalMessage(UUIDS.user, "Restored research", "2026-07-15T00:00:00Z"),
+            historicalMessage(UUIDS.assistant, "Restored answer", "2026-07-15T00:00:00Z"),
+          ],
+          next_cursor: null,
+        });
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+
+    render(
+      <ChatWorkbench
+        authenticated={false}
+        copy={companyPageCopy.en.chat}
+        locale="en-US"
+        onClose={vi.fn()}
+        open
+        symbol="AAPL"
+      />,
+    );
+
+    expect(await screen.findByText("Restored research")).toBeVisible();
+    const stamps = [...document.querySelectorAll<HTMLTimeElement>(
+      "time.chat-message__time",
+    )];
+    expect(stamps.length).toBe(2);
+    expect(stamps.every((stamp) => stamp.dateTime === "2026-07-15T00:00:00Z")).toBe(true);
+  });
+
   it("creates the guest conversation on the first message", async () => {
     const user = userEvent.setup();
     let finish!: () => void;

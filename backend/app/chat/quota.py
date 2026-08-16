@@ -172,7 +172,7 @@ class ChatQuotaService:
         self,
         repository: ChatQuotaRepository,
         *,
-        guest_limit: int = 2,
+        guest_limit: int = 10,
         user_limit: int = 10,
     ) -> None:
         self._repository = repository

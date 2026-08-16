@@ -35,7 +35,7 @@ describe("localized login page", () => {
       screen.getByRole("link", { name: "Continue as guest" }),
     ).toHaveAttribute("href", "/en-US/dashboard");
     expect(
-      screen.getByText("2 research messages per day · 7-day history"),
+      screen.getByText("10 research messages per day · 7-day history"),
     ).toBeInTheDocument();
   });
 
@@ -58,6 +58,6 @@ describe("localized login page", () => {
     expect(
       screen.getByRole("link", { name: "以游客身份继续" }),
     ).toHaveAttribute("href", "/zh-CN/companies/AAPL?source=login");
-    expect(screen.getByText("每天 2 次研究对话 · 历史保留 7 天")).toBeInTheDocument();
+    expect(screen.getByText("每天 10 次研究对话 · 历史保留 7 天")).toBeInTheDocument();
   });
 });
