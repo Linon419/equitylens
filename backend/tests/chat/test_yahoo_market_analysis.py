@@ -101,6 +101,33 @@ async def test_yahoo_provider_returns_skill_scoped_citable_evidence() -> None:
     assert '"average_daily_dollar_volume_20d"' in records[0].source_text
     assert '"premium_discount_percent":10.0' in records[1].source_text
     assert '"spread_percent"' in records[1].source_text
+    assert records[0].candidate.excerpt.startswith(
+        "AAPL stock liquidity snapshot from Yahoo Finance"
+    )
+    assert "Average daily dollar volume (20d):" in records[0].candidate.excerpt
+    assert not records[0].candidate.excerpt.startswith("{")
+    assert records[1].candidate.excerpt.endswith(
+        "Premium/discount (%): 10; Bid-ask spread (%): 0.1818."
+    )
+
+
+@pytest.mark.asyncio
+async def test_yahoo_valuation_excerpt_surfaces_key_metrics_without_raw_json() -> None:
+    provider = YahooMarketAnalysisProvider(FakeTicker, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+
+    records = await provider.collect(
+        company=company,
+        question="What is AAPL worth?",
+        skills=["company-valuation"],
+    )
+
+    excerpt = records[0].candidate.excerpt
+    assert "Current price: 110" in excerpt
+    assert "Market cap: 1.00B" in excerpt
+    assert "Free cash flow: 80.00M" in excerpt
+    assert len(excerpt) < 500
+    assert records[0].source_text.startswith("{")
 
 
 @pytest.mark.asyncio

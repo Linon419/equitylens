@@ -86,13 +86,46 @@ function formatMetric(
 ) {
   if (metric.value === null) return "N/M";
   const value = Number(metric.value);
+  if (!Number.isFinite(value)) return "N/M";
   if (format === "multiple") return `${value.toFixed(1)}×`;
+  if (format === "compact") return formatCompactCurrency(value, locale);
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "USD",
-    notation: format === "compact" ? "compact" : "standard",
-    maximumFractionDigits: format === "compact" ? 1 : 2,
+    maximumFractionDigits: 2,
   }).format(value);
+}
+
+function formatCompactCurrency(value: number, locale: "en-US" | "zh-CN") {
+  const absoluteValue = Math.abs(value);
+  const unit = [
+    { threshold: 1e12, suffix: "T" },
+    { threshold: 1e9, suffix: "B" },
+    { threshold: 1e6, suffix: "M" },
+    { threshold: 1e3, suffix: "K" },
+  ].find(({ threshold }) => absoluteValue >= threshold);
+
+  if (!unit) {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 2,
+    }).format(value);
+  }
+
+  const scaledValue = value / unit.threshold;
+  const currencySymbol = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: "symbol",
+    maximumFractionDigits: 0,
+  })
+    .formatToParts(0)
+    .find((part) => part.type === "currency")?.value ?? "$";
+
+  return `${currencySymbol}${new Intl.NumberFormat(locale, {
+    maximumFractionDigits: scaledValue >= 100 ? 1 : 2,
+  }).format(scaledValue)}${unit.suffix}`;
 }
 
 function formatDateTime(value: string, locale: "en-US" | "zh-CN") {

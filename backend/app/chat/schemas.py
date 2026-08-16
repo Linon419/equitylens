@@ -226,7 +226,7 @@ class MessagePage(StrictModel):
 
 
 class ReadinessResource(StrictModel):
-    state: Literal["ready", "missing", "running", "failed"]
+    state: Literal["ready", "missing", "running", "failed", "on_demand"]
     action: Literal["company_analysis", "filing_index", "supply_chain_graph"] | None
 
 

@@ -27,6 +27,10 @@ class FilingIndexer(Protocol):
     async def index_latest(self, *, company_id: int) -> FilingIndexResult: ...
 
 
+class FilingPreparer(Protocol):
+    async def prepare_latest(self, *, company_id: int) -> Filing: ...
+
+
 @dataclass(frozen=True)
 class FilingIndexSynchronizationServices:
     job_backend: JobBackend
@@ -40,12 +44,16 @@ async def synchronize_filing_index(
     *,
     company: Company,
     principal: RequestPrincipal,
-    filing: Filing,
+    filing: Filing | None,
+    accession_number: str | None = None,
     services: FilingIndexSynchronizationServices,
 ) -> FilingIndexSyncResponse:
-    if company.id is None or filing.company_id != company.id:
+    accession = accession_number or (filing.accession_number if filing else None)
+    if company.id is None or not accession:
         raise DomainError("FILING_NOT_FOUND", 404)
-    if _complete_index(
+    if filing is not None and filing.company_id != company.id:
+        raise DomainError("FILING_NOT_FOUND", 404)
+    if filing is not None and _complete_index(
         session,
         filing,
         schema_version=services.schema_version,
@@ -54,14 +62,27 @@ async def synchronize_filing_index(
         return FilingIndexSyncResponse(status="ready", filing_id=filing.id)
     key = filing_index_deduplication_key(
         company.id,
-        filing.accession_number,
+        accession,
         services.schema_version,
         services.embedding_model,
     )
     existing = session.exec(
-        select(IngestionJob).where(IngestionJob.deduplication_key == key)
+        select(IngestionJob)
+        .where(IngestionJob.deduplication_key == key)
+        .with_for_update()
     ).first()
     if existing is not None:
+        if _recoverable(existing):
+            now = _as_utc(services.now or datetime.now(UTC))
+            _reset_for_retry(existing, now)
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
+            await _dispatch(session, existing, services.job_backend, now)
+            return FilingIndexSyncResponse(
+                status="accepted",
+                job=JobPublic.from_job(existing, company.symbol),
+            )
         return FilingIndexSyncResponse(
             status="active_job",
             job=JobPublic.from_job(existing, company.symbol),
@@ -99,29 +120,53 @@ async def synchronize_filing_index(
 
 
 class FilingIndexJobPipeline:
-    def __init__(self, session: Session, indexer: FilingIndexer) -> None:
+    def __init__(
+        self,
+        session: Session,
+        indexer: FilingIndexer,
+        preparer: FilingPreparer | None = None,
+    ) -> None:
         self._session = session
         self._indexer = indexer
+        self._preparer = preparer
 
     async def run(self, job_id: UUID) -> None:
         job = self._lock_job(job_id)
         if has_reached(job.job_type, job.state, "completed"):
             return
-        if job.state != "queued":
+        if job.state == "queued":
+            self._advance(job_id, "queued", "preparing")
+        job = self._lock_job(job_id)
+        if job.state == "preparing":
+            if self._preparer is not None:
+                try:
+                    await self._preparer.prepare_latest(company_id=job.company_id)
+                except Exception as error:
+                    self._fail(job_id, error, code=_preparation_error_code(error))
+                    raise PipelineStepError(
+                        _preparation_error_code(error),
+                        retryable=_retryable(error),
+                    ) from error
+            self._advance(job_id, "preparing", "chunking")
+        job = self._lock_job(job_id)
+        if job.state not in {"chunking", "embedding", "indexing"}:
             raise PipelineStepError("JOB_STATE_CONFLICT", retryable=False)
-        self._advance(job_id, "queued", "chunking")
-        try:
-            job = self._lock_job(job_id)
-            await self._indexer.index_latest(company_id=job.company_id)
-        except Exception as error:
-            self._fail(job_id, error)
-            raise PipelineStepError(
-                _index_error_code(error),
-                retryable=_retryable(error),
-            ) from error
-        self._advance(job_id, "chunking", "embedding")
-        self._advance(job_id, "embedding", "indexing")
-        self._advance(job_id, "indexing", "completed")
+        if job.state == "chunking":
+            try:
+                await self._indexer.index_latest(company_id=job.company_id)
+            except Exception as error:
+                self._fail(job_id, error, code=_index_error_code(error))
+                raise PipelineStepError(
+                    _index_error_code(error),
+                    retryable=_retryable(error),
+                ) from error
+            self._advance(job_id, "chunking", "embedding")
+        job = self._lock_job(job_id)
+        if job.state == "embedding":
+            self._advance(job_id, "embedding", "indexing")
+        job = self._lock_job(job_id)
+        if job.state == "indexing":
+            self._advance(job_id, "indexing", "completed")
 
     def resume_retry(self, job_id: UUID) -> None:
         job = self._lock_job(job_id)
@@ -136,6 +181,8 @@ class FilingIndexJobPipeline:
         job.current_step = job.state
         job.attempt_count += 1
         job.error_code = None
+        job.provider_run_id = None
+        job.updated_at = datetime.now(UTC)
         self._session.add(job)
         self._session.commit()
 
@@ -150,11 +197,11 @@ class FilingIndexJobPipeline:
         self._session.add(job)
         self._session.commit()
 
-    def _fail(self, job_id: UUID, error: Exception) -> None:
+    def _fail(self, job_id: UUID, error: Exception, *, code: str) -> None:
         self._session.rollback()
         job = self._lock_job(job_id)
         job.state = "failed"
-        job.error_code = _index_error_code(error)
+        job.error_code = code
         job.retry_eligible = _retryable(error)
         job.updated_at = datetime.now(UTC)
         self._session.add(job)
@@ -179,6 +226,36 @@ def filing_index_deduplication_key(
         (str(company_id), accession_number, schema_version, embedding_model)
     )
     return f"filing-index:{hashlib.sha256(payload.encode()).hexdigest()}"
+
+
+def _recoverable(job: IngestionJob) -> bool:
+    return (
+        job.retry_eligible
+        and (
+            job.state == "failed"
+            or job.error_code == "JOB_DISPATCH_FAILED"
+            or job.state == "completed"
+        )
+    )
+
+
+def _reset_for_retry(job: IngestionJob, now: datetime) -> None:
+    if job.state == "failed":
+        job.state = prior_state(job.job_type, job.current_step)
+        job.current_step = job.state
+    else:
+        job.state = "queued"
+        job.current_step = "queued"
+    job.attempt_count += 1
+    job.error_code = None
+    job.provider_run_id = None
+    job.updated_at = now
+
+
+def _preparation_error_code(error: Exception) -> str:
+    if isinstance(error, DomainError):
+        return error.code
+    return "FILING_PREPARATION_FAILED"
 
 
 def _complete_index(

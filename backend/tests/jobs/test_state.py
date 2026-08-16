@@ -31,6 +31,7 @@ def test_company_intelligence_state_order_is_unchanged() -> None:
 def test_filing_index_state_order() -> None:
     assert states_for("filing_index") == (
         "queued",
+        "preparing",
         "chunking",
         "embedding",
         "indexing",

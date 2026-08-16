@@ -14,6 +14,7 @@ from app.core.ai_clients import create_chat_model, create_embedding_model
 from app.core.config import settings
 from app.core.database import create_database_engine
 from app.filings.sec_client import SecClient
+from app.filings.service import LatestAnnualFilingPreparer
 from app.jobs._filing_index import FilingIndexJobPipeline
 from app.jobs.errors import PipelineStepError
 from app.jobs.pipeline import CompanyIntelligencePipeline
@@ -90,6 +91,12 @@ def run_filing_index(job_id: str) -> Retry | None:
     try:
         asyncio.run(_run_filing_index_pipeline(UUID(job_id)))
     except PipelineStepError as error:
+        logger.warning(
+            "Filing index job failed: job_id={} error_code={} retryable={}",
+            job_id,
+            error.code,
+            error.retryable,
+        )
         if error.retryable:
             return _bounded_retry()
     return None
@@ -180,7 +187,21 @@ async def filing_index_pipeline_context(
 ) -> AsyncIterator[FilingIndexJobPipeline]:
     with Session(engine) as session:
         _prepare_retry(session, job_id)
-        yield FilingIndexJobPipeline(session, _filing_indexer(session))
+        async with httpx.AsyncClient(timeout=30) as client:
+            sec = SecClient(
+                client,
+                settings.SEC_USER_AGENT,
+                max_filing_bytes=settings.MAX_FILING_BYTES,
+            )
+            yield FilingIndexJobPipeline(
+                session,
+                _filing_indexer(session),
+                LatestAnnualFilingPreparer(
+                    session,
+                    sec,
+                    max_bytes=settings.MAX_FILING_BYTES,
+                ),
+            )
 
 
 @asynccontextmanager

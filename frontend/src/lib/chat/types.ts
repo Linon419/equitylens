@@ -103,7 +103,7 @@ export interface ChatMessagePage {
 }
 
 export interface ChatReadinessResource {
-  state: "ready" | "missing" | "running" | "failed";
+  state: "ready" | "missing" | "running" | "failed" | "on_demand";
   action: "company_analysis" | "filing_index" | "supply_chain_graph" | null;
 }
 

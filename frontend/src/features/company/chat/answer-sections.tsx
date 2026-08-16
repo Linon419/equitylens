@@ -82,7 +82,7 @@ export function AnswerSections({
                 </dl>
                 <blockquote>
                   <span>{copy.excerpt}</span>
-                  {citation.excerpt}
+                  {readableExcerpt(citation, copy.structuredMarketExcerpt)}
                 </blockquote>
               </li>
             ))}
@@ -130,6 +130,21 @@ function parseStoredAnswer(content: string): ChatSections {
 
 function date(value: string): string {
   return value.slice(0, 10);
+}
+
+function readableExcerpt(
+  citation: ChatCitation,
+  structuredMarketExcerpt: string,
+): string {
+  const excerpt = citation.excerpt.trim();
+  if (citation.source_kind === "financial" && /^[{[]/.test(excerpt)) {
+    return structuredMarketExcerpt;
+  }
+  if (excerpt.length <= 420) return excerpt;
+  const clipped = excerpt.slice(0, 420);
+  const lastSpace = clipped.lastIndexOf(" ");
+  const end = lastSpace >= 320 ? lastSpace : clipped.length;
+  return `${clipped.slice(0, end).trimEnd()}…`;
 }
 
 function friendlyAnchor(

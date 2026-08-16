@@ -30,8 +30,12 @@ export interface WatchlistResponse {
 export type DataFreshness = "fresh" | "stale" | "missing";
 export type JobStatus =
   | "queued"
+  | "preparing"
   | "downloading"
   | "parsing"
+  | "chunking"
+  | "embedding"
+  | "indexing"
   | "analyzing"
   | "collecting"
   | "extracting"

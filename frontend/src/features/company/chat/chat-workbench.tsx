@@ -16,6 +16,7 @@ import { ContextChips } from "./context-chips";
 import { ConversationHistory } from "./conversation-history";
 import { ReadinessPanel } from "./readiness-panel";
 import { useCompanyChat } from "./use-company-chat";
+import type { CompanyEvidencePreparation } from "../use-company-evidence-preparation";
 
 export function ChatWorkbench({
   authenticated,
@@ -26,6 +27,7 @@ export function ChatWorkbench({
   onReadinessNavigate,
   open,
   pendingContext,
+  evidencePreparation,
   symbol,
 }: {
   authenticated: boolean;
@@ -36,9 +38,23 @@ export function ChatWorkbench({
   onReadinessNavigate?: (action: "company_analysis" | "supply_chain_graph") => void;
   open: boolean;
   pendingContext?: SelectedChatContext | null;
+  evidencePreparation?: CompanyEvidencePreparation;
   symbol: string;
 }) {
-  const chat = useCompanyChat({ locale, open, symbol });
+  const chat = useCompanyChat({
+    locale,
+    loadReadiness: evidencePreparation === undefined,
+    open,
+    symbol,
+  });
+  const preparation = evidencePreparation ?? {
+    failed: false,
+    indexJob: null,
+    preparing: false,
+    readiness: chat.readiness,
+    prepare: () => undefined,
+    refresh: async () => null,
+  } satisfies CompanyEvidencePreparation;
   const addContext = chat.addContext;
   const [draft, setDraft] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -97,7 +113,7 @@ export function ChatWorkbench({
   if (!open) return null;
   const quotaEmpty = chat.quota?.remaining === 0;
   const composerDisabled =
-    chat.loading || chat.streaming || !chat.selectedConversation || quotaEmpty;
+    chat.loading || chat.streaming || quotaEmpty;
   const tail = chat.messages.at(-1) ?? null;
   const liveAssistant =
     chat.streaming && tail?.role === "assistant" ? tail : null;
@@ -171,13 +187,16 @@ export function ChatWorkbench({
         />
       ) : null}
 
-      {chat.readiness ? (
+      {preparation.readiness ? (
         <ReadinessPanel
           copy={copy}
+          key={symbol}
           onNavigate={(action) => onReadinessNavigate?.(action)}
-          onRefresh={() => void chat.refreshReadiness()}
-          readiness={chat.readiness}
-          symbol={symbol}
+          failed={preparation.failed}
+          indexJob={preparation.indexJob}
+          onPrepare={preparation.prepare}
+          preparing={preparation.preparing}
+          readiness={preparation.readiness}
         />
       ) : null}
 

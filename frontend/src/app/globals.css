@@ -1891,9 +1891,11 @@ a {
 }
 
 .market-cards article {
+  container-type: inline-size;
   display: grid;
   gap: 1.7rem;
   min-height: 150px;
+  min-width: 0;
   padding: 1.25rem 1rem 1.3rem;
   position: relative;
 }
@@ -1962,8 +1964,14 @@ a {
 
 .market-cards strong {
   align-self: end;
-  font: 620 clamp(1.4rem, 2.5vw, 2.6rem) var(--font-display), sans-serif;
+  font: 620 clamp(1.35rem, 12cqw, 2.35rem) / 0.95 var(--font-display), sans-serif;
   letter-spacing: -0.035em;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 0.55rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .financial-table-wrap {
@@ -2904,6 +2912,19 @@ a {
   padding: 0.3rem 1.1rem 0.65rem;
 }
 
+.chat-readiness__group + .chat-readiness__group {
+  margin-top: 0.45rem;
+}
+
+.chat-readiness__group h3 {
+  color: #6a786e;
+  font: 650 0.58rem var(--font-mono), monospace;
+  letter-spacing: 0.08em;
+  margin: 0;
+  padding: 0.55rem 0.7rem 0.25rem;
+  text-transform: uppercase;
+}
+
 .chat-readiness ul {
   list-style: none;
   margin: 0;
@@ -2944,6 +2965,7 @@ a {
 .chat-readiness .is-missing { color: #9a5b00; }
 .chat-readiness .is-running { color: var(--ledger); }
 .chat-readiness .is-failed { color: var(--margin); }
+.chat-readiness .is-automatic { color: #205e9e; }
 
 .chat-readiness li > button {
   background: var(--research-blue);

@@ -11,17 +11,17 @@ describe("ReadinessPanel", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows independent resources and prepares the filing index without chat quota", async () => {
+  it("shows core preparation state and exposes retry", async () => {
     const user = userEvent.setup();
-    const onRefresh = vi.fn();
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ status: "ready", job: null, filing_id: "filing-1" }),
-    );
+    const onPrepare = vi.fn();
     render(
       <ReadinessPanel
         copy={companyPageCopy.en.chat}
+        failed
+        indexJob={null}
         onNavigate={vi.fn()}
-        onRefresh={onRefresh}
+        onPrepare={onPrepare}
+        preparing={false}
         readiness={{
           company_symbol: "AAPL",
           intelligence: { state: "ready", action: null },
@@ -30,21 +30,19 @@ describe("ReadinessPanel", () => {
           supply_chain_graph: { state: "failed", action: "supply_chain_graph" },
           web_recency: { state: "ready", action: null },
         }}
-        symbol="AAPL"
       />,
     );
 
     await user.click(screen.getByText(companyPageCopy.en.chat.readiness.title));
     expect(screen.getByText(companyPageCopy.en.chat.readiness.resources.intelligence)).toBeVisible();
-    expect(screen.getByText(companyPageCopy.en.chat.readiness.states.failed)).toBeVisible();
-    await user.click(
-      screen.getByRole("button", { name: companyPageCopy.en.chat.readiness.prepareIndex }),
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/research/companies/AAPL/chat-index/sync",
-      expect.objectContaining({ method: "POST" }),
-    );
-    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(screen.getAllByText(companyPageCopy.en.chat.readiness.states.failed).length).toBeGreaterThan(0);
+    expect(screen.getByText(companyPageCopy.en.chat.readiness.automatic)).toBeVisible();
+    expect(screen.getAllByText(companyPageCopy.en.chat.readiness.coreStates.failed).length)
+      .toBeGreaterThan(0);
     expect(screen.getByText(companyPageCopy.en.chat.readiness.zeroQuota)).toBeVisible();
+    await user.click(screen.getByRole("button", {
+      name: companyPageCopy.en.chat.readiness.prepareIndex,
+    }));
+    expect(onPrepare).toHaveBeenCalledOnce();
   });
 });

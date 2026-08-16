@@ -19,6 +19,7 @@ import type { CompanyPageCopy } from "./copy";
 import { FinancialTable } from "./financial-table";
 import { MarketContext } from "./market-context";
 import { SupplyChainGraph } from "./supply-chain-graph";
+import { useCompanyEvidencePreparation } from "./use-company-evidence-preparation";
 import type { Locale } from "@/lib/i18n";
 import type { SelectedChatContext } from "@/lib/chat/types";
 import {
@@ -74,6 +75,11 @@ export function CompanyPage({
   );
   const [chatOverride, setChatOverride] = useState<boolean | null>(null);
   const chatOpen = chatOverride ?? desktopChatDefault;
+  const evidencePreparation = useCompanyEvidencePreparation({
+    locale: locale === "zh-CN" ? "zh-CN" : "en-US",
+    symbol,
+  });
+  const refreshEvidence = evidencePreparation.refresh;
   const [pendingChatContext, setPendingChatContext] =
     useState<SelectedChatContext | null>(null);
 
@@ -115,8 +121,9 @@ export function CompanyPage({
           (resource) => resource !== "intelligence" && resource !== "quota",
         ),
       }));
+      void refreshEvidence();
     },
-    [],
+    [refreshEvidence],
   );
 
   const handleQuotaChange = useCallback((quota: QuotaStatus) => {
@@ -271,6 +278,7 @@ export function CompanyPage({
         onReadinessNavigate={handleReadinessNavigate}
         open={chatOpen}
         pendingContext={pendingChatContext}
+        evidencePreparation={evidencePreparation}
         symbol={symbol}
       />
     </main>

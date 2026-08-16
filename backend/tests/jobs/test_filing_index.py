@@ -7,6 +7,7 @@ from app.chat.indexing import FilingIndexResult
 from app.jobs._filing_index import (
     FilingIndexJobPipeline,
     FilingIndexSynchronizationServices,
+    filing_index_deduplication_key,
     synchronize_filing_index,
 )
 from app.models.chat_model import FilingChunk
@@ -34,6 +35,15 @@ class FakeIndexer:
             indexed_sections=1,
             reused_sections=0,
         )
+
+
+class FakePreparer:
+    def __init__(self) -> None:
+        self.company_ids: list[int] = []
+
+    async def prepare_latest(self, *, company_id: int) -> Filing:
+        self.company_ids.append(company_id)
+        return Filing(company_id=company_id, accession_number=ACCESSION)
 
 
 def add_filing(job_session, company_id: int):
@@ -140,6 +150,55 @@ async def test_sync_reuses_complete_index_without_dispatch(
 
 
 @pytest.mark.asyncio
+async def test_sync_requeues_retryable_failed_job(
+    job_session,
+    job_company,
+    job_backend,
+) -> None:
+    filing, _section = add_filing(job_session, job_company.id)
+    key = filing_index_deduplication_key(
+        job_company.id,
+        ACCESSION,
+        "filing-chunk.v1",
+        "text-embedding-3-small",
+    )
+    job = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="first-requester",
+        deduplication_key=key,
+        state="failed",
+        current_step="chunking",
+        error_code="FILING_INDEX_FAILED",
+        retry_eligible=True,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    job_session.add(job)
+    job_session.commit()
+
+    response = await synchronize_filing_index(
+        job_session,
+        company=job_company,
+        principal=RequestPrincipal.guest("second-requester", "index-ip"),
+        filing=filing,
+        services=FilingIndexSynchronizationServices(
+            job_backend=job_backend,
+            schema_version="filing-chunk.v1",
+            embedding_model="text-embedding-3-small",
+            now=NOW,
+        ),
+    )
+
+    assert response.status == "accepted"
+    assert response.job is not None and response.job.id == job.id
+    assert response.job.state == "preparing"
+    assert response.job.attempt_count == 1
+    assert len(job_backend.calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_filing_index_pipeline_completes_all_states(
     job_session,
     job_company,
@@ -165,6 +224,35 @@ async def test_filing_index_pipeline_completes_all_states(
 
     assert job.state == "completed"
     assert job.current_step == "completed"
+    assert indexer.company_ids == [job_company.id]
+
+
+@pytest.mark.asyncio
+async def test_filing_index_pipeline_prepares_before_indexing(
+    job_session,
+    job_company,
+) -> None:
+    job = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="index-guest",
+        deduplication_key="filing-index:prepare",
+        state="queued",
+        current_step="queued",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    job_session.add(job)
+    job_session.commit()
+    preparer = FakePreparer()
+    indexer = FakeIndexer()
+
+    await FilingIndexJobPipeline(job_session, indexer, preparer).run(job.id)
+    job_session.refresh(job)
+
+    assert job.state == "completed"
+    assert preparer.company_ids == [job_company.id]
     assert indexer.company_ids == [job_company.id]
 
 

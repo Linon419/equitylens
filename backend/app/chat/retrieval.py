@@ -273,9 +273,24 @@ class SqlFilingChunkRepository:
         session: Session,
         *,
         embedding_dimensions: int = 1_536,
+        chunk_schema_version: str | None = None,
+        embedding_model: str | None = None,
     ) -> None:
         self._session = session
         self._embedding_dimensions = embedding_dimensions
+        self._chunk_schema_version = chunk_schema_version
+        self._embedding_model = embedding_model
+
+    def _scoped(self, statement):
+        if self._chunk_schema_version is not None:
+            statement = statement.where(
+                FilingChunk.chunk_schema_version == self._chunk_schema_version
+            )
+        if self._embedding_model is not None:
+            statement = statement.where(
+                FilingChunk.embedding_model == self._embedding_model
+            )
+        return statement
 
     def full_text_candidates(
         self,
@@ -307,8 +322,8 @@ class SqlFilingChunkRepository:
                 document.op("@@")(search_query),
             )
             .order_by(rank.desc(), FilingChunk.id)
-            .limit(limit)
         )
+        statement = self._scoped(statement).limit(limit)
         return [
             _candidate_from_row(row)
             for row in self._session.exec(statement).all()
@@ -341,8 +356,8 @@ class SqlFilingChunkRepository:
                 FilingChunk.filing_id == filing_id,
             )
             .order_by(distance, FilingChunk.id)
-            .limit(limit)
         )
+        statement = self._scoped(statement).limit(limit)
         return [
             _candidate_from_row(row)
             for row in self._session.exec(statement).all()

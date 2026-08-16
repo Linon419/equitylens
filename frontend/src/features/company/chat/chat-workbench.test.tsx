@@ -86,7 +86,7 @@ describe("ChatWorkbench", () => {
     await waitFor(() => expect(conversationRequests).toBe(1));
   });
 
-  it("creates the guest conversation and renders validated sections as they arrive", async () => {
+  it("creates the guest conversation on the first message", async () => {
     const user = userEvent.setup();
     let finish!: () => void;
     const completed = new Promise<void>((resolve) => {
@@ -108,7 +108,7 @@ describe("ChatWorkbench", () => {
       />,
     );
 
-    expect(await screen.findByText("AAPL research")).toBeVisible();
+    expect(await screen.findByText(companyPageCopy.en.chat.title)).toBeVisible();
     await user.type(
       screen.getByRole("textbox", { name: companyPageCopy.en.chat.question }),
       "Why did margins rise?",

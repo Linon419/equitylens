@@ -12,6 +12,33 @@ from app.models.research_model import Filing, FilingArtifact, FilingSection
 from app.providers.sec import FilingReference, SecDataProvider
 
 
+class LatestAnnualFilingPreparer:
+    """Resolve and persist the latest annual filing inside a worker."""
+
+    def __init__(
+        self,
+        session: Session,
+        provider: SecDataProvider,
+        *,
+        max_bytes: int = 15 * 1024 * 1024,
+    ) -> None:
+        self._session = session
+        self._provider = provider
+        self._max_bytes = max_bytes
+
+    async def prepare_latest(self, *, company_id: int) -> Filing:
+        company = self._session.get(Company, company_id)
+        if company is None:
+            raise DomainError("COMPANY_NOT_FOUND", 404)
+        stored = await download_latest_annual_filing(
+            self._session,
+            company,
+            self._provider,
+            max_bytes=self._max_bytes,
+        )
+        return stored.filing
+
+
 async def download_latest_10k(
     session: Session,
     company: Company,

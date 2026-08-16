@@ -58,6 +58,7 @@ from app.core.database import create_database_engine
 from app.core.errors import DomainError
 from app.core.security import decode_access_token
 from app.filings.sec_client import SecClient
+from app.filings.service import LatestAnnualFilingPreparer
 from app.jobs._filing_index import FilingIndexJobPipeline
 from app.jobs.pipeline import CompanyIntelligencePipeline
 from app.jobs.rq_backend import RQJobBackend
@@ -572,9 +573,18 @@ FilingIndexServiceDep = Annotated[
 
 def get_filing_index_pipeline(
     session: SessionDep,
+    sec_provider: SecDataProviderDep,
     indexer: FilingIndexServiceDep,
 ) -> FilingIndexJobPipeline:
-    return FilingIndexJobPipeline(session, indexer)
+    return FilingIndexJobPipeline(
+        session,
+        indexer,
+        LatestAnnualFilingPreparer(
+            session,
+            sec_provider,
+            max_bytes=settings.MAX_FILING_BYTES,
+        ),
+    )
 
 
 FilingIndexJobPipelineDep = Annotated[
@@ -631,7 +641,14 @@ ChatQuotaServiceDep = Annotated[
 
 
 def get_chat_context_provider(session: SessionDep) -> StructuredContextProvider:
-    return StructuredContextService(session)
+    return StructuredContextService(
+        session,
+        repository=SqlStructuredContextRepository(
+            session,
+            chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+            embedding_model=settings.CHAT_EMBEDDING_MODEL,
+        ),
+    )
 
 
 ChatContextProviderDep = Annotated[
@@ -674,6 +691,8 @@ def get_chat_retriever(
         SqlFilingChunkRepository(
             session,
             embedding_dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
+            chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+            embedding_model=settings.CHAT_EMBEDDING_MODEL,
         ),
         embeddings,
         rewriter,
@@ -806,7 +825,11 @@ def get_chat_evidence_pipeline(
     if settings.MARKET_DATA_PROVIDER == MarketDataProviderName.YAHOO:
         market_analysis = YahooMarketAnalysisProvider()
     return CompanyResearchEvidencePipeline(
-        SqlStructuredContextRepository(session),
+        SqlStructuredContextRepository(
+            session,
+            chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+            embedding_model=settings.CHAT_EMBEDDING_MODEL,
+        ),
         retriever,
         web_search,
         market_analysis,

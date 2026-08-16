@@ -14,6 +14,7 @@ from app.chat.schemas import (
     SupplyChainNodeContext,
 )
 from app.chat.structured_context import StructuredContextService
+from app.chat.structured_repository import SqlStructuredContextRepository
 from app.core.errors import DomainError
 from app.models.chat_model import FilingChunk
 from app.models.company_model import Company
@@ -140,6 +141,91 @@ async def test_newer_20_f_drives_filing_readiness(
 
 
 @pytest.mark.asyncio
+async def test_readiness_requires_current_index_version(
+    chat_session: Session,
+    seeded_context: SeededContext,
+) -> None:
+    del seeded_context
+    company = chat_session.get(Company, 1)
+    assert company is not None
+    repository = SqlStructuredContextRepository(
+        chat_session,
+        chunk_schema_version="filing-chunk.v2",
+        embedding_model="text-embedding-3-small",
+    )
+
+    pack = await StructuredContextService(
+        chat_session,
+        repository=repository,
+        now=NOW,
+    ).resolve(company=company, selections=[], locale="en-US")
+
+    assert pack.readiness.filing_text.state == "ready"
+    assert pack.readiness.filing_index.state == "missing"
+
+
+@pytest.mark.asyncio
+async def test_readiness_requires_every_filing_section_to_be_indexed(
+    chat_session: Session,
+) -> None:
+    filing = Filing(
+        company_id=1,
+        accession_number="0000320193-25-000080",
+        form="10-K",
+        fiscal_period="FY2025",
+        filed_at=date(2025, 10, 31),
+        report_date=date(2025, 9, 27),
+        primary_document="aapl-2025.htm",
+        source_url=SEC_URL,
+    )
+    chat_session.add(filing)
+    chat_session.flush()
+    sections = [
+        FilingSection(
+            filing_id=filing.id,
+            heading=f"Item {index}",
+            source_anchor=f"item-{index}",
+            ordinal=index,
+            text=f"Section {index} evidence.",
+        )
+        for index in range(2)
+    ]
+    chat_session.add_all(sections)
+    chat_session.flush()
+    chat_session.add(
+        FilingChunk(
+            company_id=1,
+            filing_id=filing.id,
+            section_id=sections[0].id,
+            ordinal=0,
+            text=sections[0].text,
+            token_count=3,
+            content_hash="b" * 64,
+            chunk_schema_version="filing-chunk.v1",
+            embedding_model="text-embedding-3-small",
+            embedding=[0.1] * 1_536,
+        )
+    )
+    chat_session.commit()
+    company = chat_session.get(Company, 1)
+    assert company is not None
+
+    repository = SqlStructuredContextRepository(
+        chat_session,
+        chunk_schema_version="filing-chunk.v1",
+        embedding_model="text-embedding-3-small",
+    )
+    pack = await StructuredContextService(
+        chat_session,
+        repository=repository,
+        now=NOW,
+    ).resolve(company=company, selections=[], locale="en-US")
+
+    assert pack.readiness.filing_text.state == "ready"
+    assert pack.readiness.filing_index.state == "missing"
+
+
+@pytest.mark.asyncio
 async def test_business_claim_uses_persisted_localization_and_excerpt(
     chat_session: Session,
     seeded_context: SeededContext,
@@ -263,7 +349,7 @@ async def test_missing_resources_return_actions_and_evidence_gaps(
     assert pack.readiness.filing_text.action == "filing_index"
     assert pack.readiness.filing_index.action == "filing_index"
     assert pack.readiness.supply_chain_graph.action == "supply_chain_graph"
-    assert pack.readiness.web_recency.state == "missing"
+    assert pack.readiness.web_recency.state == "on_demand"
     assert {gap.resource for gap in pack.gaps} >= {
         "market",
         "financials",
@@ -271,7 +357,6 @@ async def test_missing_resources_return_actions_and_evidence_gaps(
         "filing_text",
         "filing_index",
         "supply_chain_graph",
-        "web_recency",
     }
 
 

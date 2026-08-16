@@ -39,7 +39,7 @@ from app.chat.structured_repository import SqlStructuredContextRepository
 from app.companies.service import get_or_create_company
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.filings.service import download_latest_annual_filing
+from app.filings.mapper import latest_annual_filing
 from app.jobs._filing_index import (
     FilingIndexSynchronizationServices,
     synchronize_filing_index,
@@ -87,21 +87,20 @@ async def synchronize_chat_index(
     company = await get_or_create_company(session, sec_provider, symbol)
     if company.id is None:
         raise DomainError("COMPANY_NOT_FOUND", 404)
-    filing = SqlStructuredContextRepository(session).latest_filing(company.id)
+    repository = SqlStructuredContextRepository(session)
+    filing = repository.latest_filing(company.id)
+    accession_number = filing.accession_number if filing is not None else None
     if filing is None:
-        filing = (
-            await download_latest_annual_filing(
-                session,
-                company,
-                sec_provider,
-                max_bytes=settings.MAX_FILING_BYTES,
-            )
-        ).filing
+        submissions = await sec_provider.get_submissions(company.cik)
+        reference = latest_annual_filing(company.cik, submissions)
+        accession_number = reference.accession_number
+        filing = repository.filing_by_accession(company.id, accession_number)
     result = await synchronize_filing_index(
         session,
         company=company,
         principal=principal,
         filing=filing,
+        accession_number=accession_number,
         services=FilingIndexSynchronizationServices(
             job_backend=backend,
             schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,

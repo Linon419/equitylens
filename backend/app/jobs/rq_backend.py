@@ -35,7 +35,12 @@ class RQJobBackend:
             if existing is not None:
                 status = await asyncio.to_thread(existing.get_status, refresh=True)
                 status_value = getattr(status, "value", str(status))
-                if status_value not in {"failed", "stopped", "canceled"}:
+                if status_value not in {
+                    "failed",
+                    "stopped",
+                    "canceled",
+                    "finished",
+                }:
                     return JobSubmission(job_id=provider_job_id)
                 await asyncio.to_thread(existing.delete)
             job = await asyncio.to_thread(

@@ -14,6 +14,77 @@ from app.chat.yahoo_market_data import json_safe, mapping, read
 from app.chat.yahoo_market_payloads import build_skill_payload
 from app.models.company_model import Company
 
+MetricPath = tuple[str | int, ...]
+
+_COMMON_EXCERPT_FIELDS: tuple[tuple[str, MetricPath], ...] = (
+    ("Current price", ("quote", "currentPrice")),
+    ("Currency", ("quote", "currency")),
+    ("Market cap", ("quote", "marketCap")),
+)
+_EXCERPT_FIELDS: dict[
+    MarketAnalysisSkill,
+    tuple[tuple[str, MetricPath], ...],
+] = {
+    "company-valuation": (
+        ("Current price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("Market cap", ("quote", "marketCap")),
+        ("Enterprise value", ("quote", "enterpriseValue")),
+        ("Trailing P/E", ("quote", "trailingPE")),
+        ("Forward P/E", ("quote", "forwardPE")),
+        ("Price/book", ("quote", "priceToBook")),
+        ("Free cash flow", ("quote", "freeCashflow")),
+    ),
+    "etf-premium": (
+        ("Market price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("NAV", ("quote", "navPrice")),
+        ("Premium/discount (%)", ("premium_discount_percent",)),
+        ("Bid-ask spread (%)", ("spread_percent",)),
+    ),
+    "sepa-strategy": (
+        ("Current price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("SMA 50", ("moving_averages", "sma_50")),
+        ("SMA 150", ("moving_averages", "sma_150")),
+        ("SMA 200", ("moving_averages", "sma_200")),
+        ("52-week high", ("52_week", "high")),
+        ("52-week low", ("52_week", "low")),
+        ("12-month return", ("returns", "stock_12m")),
+    ),
+    "stock-correlation": (
+        ("Primary symbol", ("primary_symbol",)),
+        ("Comparison", ("pairs", 0, "comparison_symbol")),
+        ("Lookback", ("lookback",)),
+        ("Pearson correlation", ("pairs", 0, "pearson_correlation")),
+        ("R-squared", ("pairs", 0, "r_squared")),
+        ("Beta", ("pairs", 0, "beta_to_comparison")),
+        ("Observations", ("pairs", 0, "observations")),
+    ),
+    "stock-liquidity": (
+        ("Current price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("Bid-ask spread (%)", ("spread_percent",)),
+        ("Average daily volume (20d)", ("average_daily_volume_20d",)),
+        (
+            "Average daily dollar volume (20d)",
+            ("average_daily_dollar_volume_20d",),
+        ),
+        ("Relative volume (20d)", ("latest_relative_volume_to_20d",)),
+        ("Daily turnover (%)", ("daily_turnover_percent",)),
+    ),
+    "yfinance-data": (
+        ("Current price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("Market cap", ("quote", "marketCap")),
+        ("Trailing P/E", ("quote", "trailingPE")),
+        ("Forward P/E", ("quote", "forwardPE")),
+        ("Revenue", ("quote", "totalRevenue")),
+        ("Free cash flow", ("quote", "freeCashflow")),
+        ("Total debt", ("quote", "totalDebt")),
+    ),
+}
+
 
 class YahooMarketAnalysisProvider:
     def __init__(
@@ -107,7 +178,12 @@ def _evidence_record(
         title=f"{company.symbol} Yahoo market analysis · {skill}",
         source_url=f"https://finance.yahoo.com/quote/{quote(company.symbol, safe='')}",
         source_anchor=skill,
-        excerpt=serialized[:1_000],
+        excerpt=_citation_excerpt(
+            symbol=company.symbol,
+            skill=skill,
+            payload=payload,
+            observed_at=observed_at,
+        ),
         published_at=None,
         retrieved_at=observed_at,
         source_tier="trusted_secondary",
@@ -123,3 +199,54 @@ def _evidence_record(
         candidate=candidate,
         source_text=serialized,
     )
+
+
+def _citation_excerpt(
+    *,
+    symbol: str,
+    skill: MarketAnalysisSkill,
+    payload: dict[str, Any],
+    observed_at: datetime,
+) -> str:
+    fields = _EXCERPT_FIELDS.get(skill, _COMMON_EXCERPT_FIELDS)
+    metrics = [
+        f"{label}: {_format_metric(value)}"
+        for label, path in fields
+        if (value := _path_value(payload, path)) is not None
+    ]
+    heading = skill.replace("-", " ")
+    prefix = (
+        f"{symbol} {heading} snapshot from Yahoo Finance, "
+        f"retrieved {observed_at.date().isoformat()}."
+    )
+    if not metrics:
+        return f"{prefix} Structured fields retained for analysis."
+    return f"{prefix} {'; '.join(metrics)}."
+
+
+def _path_value(payload: Any, path: MetricPath) -> Any | None:
+    value = payload
+    for key in path:
+        if isinstance(key, int):
+            if not isinstance(value, list) or key >= len(value):
+                return None
+            value = value[key]
+        elif isinstance(value, dict) and key in value:
+            value = value[key]
+        else:
+            return None
+    return value
+
+
+def _format_metric(value: Any) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        magnitude = abs(float(value))
+        for threshold, suffix in ((1_000_000_000, "B"), (1_000_000, "M")):
+            if magnitude >= threshold:
+                return f"{float(value) / threshold:.2f}{suffix}"
+        return f"{float(value):.4f}".rstrip("0").rstrip(".")
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value[:3])
+    return str(value)

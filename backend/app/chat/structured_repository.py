@@ -34,8 +34,16 @@ class GraphCitationRecord:
 
 
 class SqlStructuredContextRepository:
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: Session,
+        *,
+        chunk_schema_version: str | None = None,
+        embedding_model: str | None = None,
+    ) -> None:
         self._session = session
+        self._chunk_schema_version = chunk_schema_version
+        self._embedding_model = embedding_model
 
     def latest_market(self, company_id: int) -> MarketSnapshot | None:
         return self._session.exec(
@@ -128,12 +136,46 @@ class SqlStructuredContextRepository:
             )
         ).first()
 
-    def filing_is_indexed(self, filing_id: UUID) -> bool:
-        return (
+    def filing_by_accession(
+        self,
+        company_id: int,
+        accession_number: str,
+    ) -> Filing | None:
+        return self._session.exec(
+            select(Filing).where(
+                Filing.company_id == company_id,
+                Filing.accession_number == accession_number,
+            )
+        ).first()
+
+    def filing_is_indexed(
+        self,
+        filing_id: UUID,
+        *,
+        schema_version: str | None = None,
+        embedding_model: str | None = None,
+    ) -> bool:
+        schema_version = schema_version or self._chunk_schema_version
+        embedding_model = embedding_model or self._embedding_model
+        section_ids = set(
             self._session.exec(
-                select(FilingChunk.id).where(FilingChunk.filing_id == filing_id)
-            ).first()
-            is not None
+                select(FilingSection.id).where(FilingSection.filing_id == filing_id)
+            ).all()
+        )
+        if not section_ids:
+            return False
+        statement = select(FilingChunk.section_id).where(
+            FilingChunk.filing_id == filing_id,
+            FilingChunk.section_id.in_(section_ids),
+        )
+        if schema_version is not None:
+            statement = statement.where(
+                FilingChunk.chunk_schema_version == schema_version
+            )
+        if embedding_model is not None:
+            statement = statement.where(FilingChunk.embedding_model == embedding_model)
+        return (
+            set(self._session.exec(statement).all()) == section_ids
         )
 
     def filing_sections(

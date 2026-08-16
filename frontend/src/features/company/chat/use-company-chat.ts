@@ -35,10 +35,12 @@ export interface ChatErrorState {
 
 export function useCompanyChat({
   locale,
+  loadReadiness = true,
   open,
   symbol,
 }: {
   locale: ChatLocale;
+  loadReadiness?: boolean;
   open: boolean;
   symbol: string;
 }) {
@@ -53,13 +55,17 @@ export function useCompanyChat({
 
   // useChat reads the latest transport at request time, so rebuilding it per
   // render keeps the closures over the current conversation, locale, and
-  // context chips fresh without any ref bookkeeping.
+  // context chips fresh.
   const transport = new DefaultChatTransport<ResearchUIMessage>({
     fetch: replayingFetch,
-    prepareSendMessagesRequest: ({ trigger, messageId, messages }) => {
+    prepareSendMessagesRequest: ({ body, trigger, messageId, messages }) => {
+      const conversationId = body?.conversation_id;
+      if (typeof conversationId !== "string") {
+        throw new Error("CHAT_CONVERSATION_REQUIRED");
+      }
       if (trigger === "regenerate-message" && messageId) {
         return {
-          api: `/api/research/conversations/${selectedId}/messages/${messageId}/retry`,
+          api: `/api/research/conversations/${conversationId}/messages/${messageId}/retry`,
           body: { client_request_id: crypto.randomUUID() },
         };
       }
@@ -67,7 +73,7 @@ export function useCompanyChat({
         .reverse()
         .find((message) => message.role === "user");
       return {
-        api: `/api/research/conversations/${selectedId}/messages`,
+        api: `/api/research/conversations/${conversationId}/messages`,
         body: {
           client_request_id: crypto.randomUUID(),
           content: question ? textOf(question) : "",
@@ -159,13 +165,16 @@ export function useCompanyChat({
           `/api/research/companies/${symbol}/conversations`,
           signal,
         );
-        let available = initialConversations;
-        if (available.length === 0) {
-          available = [await createRemoteConversation(symbol, locale, signal)];
-        }
+        const available = initialConversations;
         const stored = localStorage.getItem(storageKey(symbol));
-        const selected = available.find((item) => item.id === stored) ?? available[0];
         setConversations(available);
+        if (available.length === 0) {
+          setSelectedId(null);
+          setNextCursor(null);
+          setMessages([]);
+          return;
+        }
+        const selected = available.find((item) => item.id === stored) ?? available[0];
         setSelectedId(selected.id);
         localStorage.setItem(storageKey(symbol), selected.id);
         const page = await getMessagePage(selected.id, null, signal);
@@ -185,18 +194,20 @@ export function useCompanyChat({
     async function loadAuxiliary(signal: AbortSignal) {
       const [quotaResult, readinessResult] = await Promise.allSettled([
         getJson<ChatQuotaStatus>("/api/research/chat-quota", signal),
-        getJson<ChatReadiness>(
-          `/api/research/companies/${symbol}/chat-readiness?locale=${locale}`,
-          signal,
-        ),
+        loadReadiness
+          ? getJson<ChatReadiness>(
+              `/api/research/companies/${symbol}/chat-readiness?locale=${locale}`,
+              signal,
+            )
+          : Promise.resolve(null),
       ]);
       if (signal.aborted) return;
       if (quotaResult.status === "fulfilled") setQuota(quotaResult.value);
-      if (readinessResult.status === "fulfilled") {
+      if (readinessResult.status === "fulfilled" && readinessResult.value) {
         setReadiness(readinessResult.value);
       }
     }
-  }, [locale, open, setMessages, stop, symbol]);
+  }, [loadReadiness, locale, open, setMessages, stop, symbol]);
 
   const selectConversation = useCallback(
     async (id: string) => {
@@ -308,20 +319,37 @@ export function useCompanyChat({
 
   const send = useCallback(
     async (content: string) => {
-      if (!selectedId || streaming) return;
+      if (streaming) return;
       setChatError(null);
       clearError();
+      let conversationId = selectedId;
+      if (!conversationId) {
+        setLoading(true);
+        try {
+          const created = await createRemoteConversation(symbol, locale);
+          setConversations((current) => [created, ...current]);
+          conversationId = created.id;
+          setSelectedId(created.id);
+          setNextCursor(null);
+          localStorage.setItem(storageKey(symbol), created.id);
+        } finally {
+          setLoading(false);
+        }
+      }
       // The request is prepared against the transport from this render, which
       // still sees the selected context chips; clear them afterwards.
-      const sent = sendMessage({
-        role: "user",
-        parts: [{ type: "text", text: content }],
-        metadata: { state: "completed", createdAt: new Date().toISOString() },
-      });
+      const sent = sendMessage(
+        {
+          role: "user",
+          parts: [{ type: "text", text: content }],
+          metadata: { state: "completed", createdAt: new Date().toISOString() },
+        },
+        { body: { conversation_id: conversationId } },
+      );
       setContexts([]);
       await sent;
     },
-    [clearError, selectedId, sendMessage, streaming],
+    [clearError, locale, selectedId, sendMessage, streaming, symbol],
   );
 
   const retry = useCallback(
@@ -329,7 +357,10 @@ export function useCompanyChat({
       if (!selectedId || streaming) return;
       setChatError(null);
       clearError();
-      await regenerate({ messageId: assistantMessageId });
+      await regenerate({
+        messageId: assistantMessageId,
+        body: { conversation_id: selectedId },
+      });
     },
     [clearError, regenerate, selectedId, streaming],
   );

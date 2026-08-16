@@ -150,7 +150,7 @@ class StructuredContextService:
                 graph_job,
                 "supply_chain_graph",
             ),
-            web_recency=ReadinessResource(state="missing", action=None),
+            web_recency=ReadinessResource(state="on_demand", action=None),
         )
 
     def _gaps(
@@ -169,7 +169,6 @@ class StructuredContextService:
             "filing_text",
             "filing_index",
             "supply_chain_graph",
-            "web_recency",
         ):
             resource = getattr(readiness, name)
             if resource.state != "ready":

@@ -331,25 +331,13 @@ def test_readiness_and_zero_quota_index_sync(chat_api) -> None:
     assert chat_api.jobs.calls[0]["job_type"] == "filing_index"
 
 
-def test_index_sync_downloads_20_f_when_filing_is_missing(chat_api) -> None:
+def test_index_sync_queues_20_f_download_when_filing_is_missing(chat_api) -> None:
     indexed = chat_api.client.post("/api/v1/companies/BABA/chat-index/sync")
 
     assert indexed.status_code == 202
     assert indexed.json()["status"] == "accepted"
     with Session(chat_api.engine) as session:
-        filing = session.exec(
-            select(Filing).where(Filing.company_id == 2)
-        ).one()
-        sections = list(
-            session.exec(
-                select(FilingSection).where(FilingSection.filing_id == filing.id)
-            ).all()
-        )
-    assert filing.form == "20-F"
-    assert [section.heading for section in sections] == [
-        "D. Risk Factors",
-        "ITEM 4. INFORMATION ON THE COMPANY",
-    ]
+        assert session.exec(select(Filing).where(Filing.company_id == 2)).all() == []
     assert chat_api.jobs.calls[0]["job_type"] == "filing_index"
 
 

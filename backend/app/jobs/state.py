@@ -19,6 +19,7 @@ SUPPLY_CHAIN_GRAPH_STATES = (
 )
 FILING_INDEX_STATES = (
     "queued",
+    "preparing",
     "chunking",
     "embedding",
     "indexing",
