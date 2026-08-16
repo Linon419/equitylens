@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
+from loguru import logger
 from sqlmodel import Session
 
 from app.chat.ai_sdk_stream import ChatStreamEvent
@@ -455,6 +456,12 @@ class CompanyResearchChatService:
             raise
         except Exception as error:
             self._session.rollback()
+            logger.exception(
+                "Chat attempt failed at stage={} code={} exc={}",
+                stage,
+                _error_code(error, stage),
+                type(error).__name__,
+            )
             code = _error_code(error, stage)
             failed = self._abort(lease, assistant, code)
             yield ChatStreamEvent(
