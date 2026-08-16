@@ -265,7 +265,7 @@ def _section_record(company, filing: Filing, section, retrieved_at: datetime):
         title=f"{company.symbol} {filing.form} · {section.heading}",
         source_url=filing.source_url,
         source_anchor=section.source_anchor,
-        excerpt=text[:2_000],
+        excerpt=text[:1_000],
         published_at=datetime.combine(filing.filed_at, time.min, tzinfo=UTC),
         retrieved_at=retrieved_at,
         source_tier="primary",
