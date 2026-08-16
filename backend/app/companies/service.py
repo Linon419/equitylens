@@ -21,7 +21,7 @@ def normalize_symbol(raw_symbol: str) -> str:
 
 def normalize_search_query(raw_query: str) -> str:
     query = " ".join(raw_query.split())
-    if len(query) < 2 or len(query) > 64:
+    if len(query) < 1 or len(query) > 64:
         raise DomainError("COMPANY_SEARCH_QUERY_INVALID", 422)
     return query
 

@@ -8,6 +8,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.companies.service import (
     get_or_create_company,
+    normalize_search_query,
     normalize_symbol,
     search_companies,
 )
@@ -83,6 +84,10 @@ async def test_search_normalizes_provider_results() -> None:
         "name": "Apple Inc.",
         "exchange": "NMS",
     }
+
+
+def test_search_accepts_single_character_ticker() -> None:
+    assert normalize_search_query(" T ") == "T"
 
 
 @pytest.mark.parametrize(

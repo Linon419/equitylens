@@ -76,17 +76,21 @@ describe("CompanySearch", () => {
     expect(push).toHaveBeenCalledWith("/en-US/companies/SNDK");
   });
 
-  it("requires two characters and exposes empty and error states", async () => {
+  it("searches a one-character ticker and exposes empty and error states", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ items: [], count: 0 }))
       .mockResolvedValueOnce(Response.json({ items: [], count: 0 }))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     render(<CompanySearch copy={copy} locale="en-US" />);
     const input = screen.getByRole("combobox");
 
-    fireEvent.change(input, { target: { value: "a" } });
+    fireEvent.change(input, { target: { value: "t" } });
     await act(() => vi.advanceTimersByTimeAsync(300));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/research/companies/search?q=t&limit=8",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     fireEvent.change(input, { target: { value: "ap" } });
     await act(() => vi.advanceTimersByTimeAsync(250));
     expect(screen.getByText("No companies found")).toBeVisible();

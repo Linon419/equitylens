@@ -38,7 +38,7 @@ export function CompanySearch({
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length < 2) return;
+    if (normalized.length < 1) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -126,7 +126,7 @@ export function CompanySearch({
             const nextQuery = event.target.value;
             setQuery(nextQuery);
             setActiveIndex(-1);
-            if (nextQuery.trim().length < 2) {
+            if (nextQuery.trim().length < 1) {
               setItems([]);
               setOpen(false);
               setStatus("idle");
