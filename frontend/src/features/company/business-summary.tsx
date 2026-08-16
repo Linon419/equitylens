@@ -1,3 +1,4 @@
+import { AskContextButton } from "./ask-context-button";
 import type { Citation, IntelligenceClaim } from "@/lib/research/types";
 import type { SelectedChatContext } from "@/lib/chat/types";
 
@@ -37,10 +38,8 @@ export function BusinessSummary({
                 <h3>{claim.title}</h3>
                 <p>{claim.explanation}</p>
                 {onAskContext && snapshotId ? (
-                  <button
-                    aria-label={`${copy.ask}: ${claim.title}`}
-                    className="business-summary__ask"
-                    type="button"
+                  <AskContextButton
+                    label={`${copy.ask}: ${claim.title}`}
                     onClick={() => onAskContext({
                       key: `business_claim:${claim.claim_id}:${snapshotId}`,
                       label: claim.title,
@@ -50,9 +49,7 @@ export function BusinessSummary({
                         snapshot_id: snapshotId,
                       },
                     })}
-                  >
-                    {copy.ask} ↗
-                  </button>
+                  />
                 ) : null}
                 {claim.revenue_share ? (
                   <strong>{copy.revenue}: {claim.revenue_share}% · {claim.revenue_period}</strong>

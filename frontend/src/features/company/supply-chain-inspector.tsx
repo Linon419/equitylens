@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { AskContextButton } from "./ask-context-button";
 import type { CompanyPageCopy } from "./copy";
 import type { SelectedChatContext } from "@/lib/chat/types";
 import type {
@@ -108,10 +109,8 @@ function NodeEvidence({
         ))}
       </ul>
       {onAskContext && snapshotId ? (
-        <button
-          aria-label={`${copy.askNode}: ${node.label}`}
-          className="supply-chain-inspector__ask"
-          type="button"
+        <AskContextButton
+          label={`${copy.askNode}: ${node.label}`}
           onClick={() => onAskContext({
             key: `supply_chain_node:${node.id}:${snapshotId}`,
             label: node.label,
@@ -121,9 +120,7 @@ function NodeEvidence({
               snapshot_id: snapshotId,
             },
           })}
-        >
-          {copy.askNode} ↗
-        </button>
+        />
       ) : null}
       {node.symbol ? (
         <button
@@ -169,10 +166,8 @@ function EdgeEvidence({
         <div><dt>{copy.status}</dt><dd>{edge.evidence_status === "verified" ? copy.verified : copy.potential}</dd></div>
       </dl>
       {onAskContext && snapshotId ? (
-        <button
-          aria-label={copy.askRelationship}
-          className="supply-chain-inspector__ask"
-          type="button"
+        <AskContextButton
+          label={copy.askRelationship}
           onClick={() => onAskContext({
             key: `supply_chain_edge:${edge.id}:${snapshotId}`,
             label: relationshipSentence(edge, nodes, copy),
@@ -182,9 +177,7 @@ function EdgeEvidence({
               snapshot_id: snapshotId,
             },
           })}
-        >
-          {copy.askRelationship} ↗
-        </button>
+        />
       ) : null}
       {edge.evidence_status === "potential" && onVerifyEdge ? (
         <ReverseVerifyControl copy={copy} edgeId={edge.id} onVerify={onVerifyEdge} />

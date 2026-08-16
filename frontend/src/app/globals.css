@@ -1898,22 +1898,10 @@ a {
   position: relative;
 }
 
-.business-summary__ask {
-  align-self: end;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid rgba(15, 35, 26, 0.28);
-  color: var(--ledger);
-  cursor: pointer;
-  font: 650 0.56rem var(--font-mono), monospace;
-  padding: 0.55rem 0 0;
-  text-align: left;
-  text-transform: uppercase;
-}
-
-/* One quiet affordance per tile: a labelled icon in the corner rather than
-   five repeating links stacked across the row. */
-.metric-ask {
+/* One affordance for "attach this evidence to my question", wherever it
+   appears: market tiles, business claims, graph nodes and edges. It sits at
+   the top-right of the thing it attaches, so parents are positioned. */
+.ask-context {
   align-items: center;
   background: transparent;
   border: 1px solid transparent;
@@ -1931,8 +1919,10 @@ a {
   width: 1.9rem;
 }
 
-.market-cards article:hover .metric-ask,
-.metric-ask:focus-visible {
+.market-cards article:hover .ask-context,
+.business-summary li:hover .ask-context,
+.supply-chain-inspector__body:hover .ask-context,
+.ask-context:focus-visible {
   background: var(--bar);
   border-color: var(--rule);
   color: var(--ledger);
@@ -1940,9 +1930,21 @@ a {
 
 /* Touch has no hover, so keep the action legible there. */
 @media (hover: none) {
-  .metric-ask {
+  .ask-context {
     color: var(--ledger);
   }
+}
+
+/* Hosts of the attach affordance. */
+.business-summary li,
+.supply-chain-inspector__body {
+  position: relative;
+}
+
+/* Only the claim heading starts level with the icon and needs the clearance;
+   the inspector's icon sits beside its status label, above the heading. */
+.business-summary li > div > h3 {
+  padding-right: 2.4rem;
 }
 
 .market-cards article + article {
@@ -2065,11 +2067,6 @@ a {
 
 .business-summary li strong {
   font: 600 0.7rem var(--font-mono), monospace;
-}
-
-.business-summary__ask {
-  display: block;
-  margin: 0.8rem 0 0;
 }
 
 .claim-citations {
@@ -3468,17 +3465,6 @@ a {
   border: 0;
   color: var(--research-navy);
   font-size: 0.9rem;
-}
-
-.supply-chain-inspector__ask {
-  background: var(--research-blue);
-  border: 1px solid var(--research-navy);
-  color: var(--research-navy);
-  cursor: pointer;
-  font: 650 0.64rem var(--font-mono), monospace;
-  margin: 1rem 0 0;
-  padding: 0.7rem 0.8rem;
-  width: 100%;
 }
 
 .chat-workbench button:focus-visible,
