@@ -43,6 +43,7 @@ export function ChatWorkbench({
   const [draft, setDraft] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const messageEnd = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
@@ -108,6 +109,7 @@ export function ChatWorkbench({
     const question = draft.trim();
     if (!question || composerDisabled) return;
     setDraft("");
+    resizeComposer(composer.current, true);
     void chat.send(question);
   }
 
@@ -202,7 +204,7 @@ export function ChatWorkbench({
         ))}
         {chat.streaming ? (
           <article className="chat-message chat-message--assistant chat-message--live">
-            <MessageIdentity label={copy.agent} role="assistant" />
+            <MessageIdentity label={copy.agent} />
             <div className="chat-message__body">
             {liveAssistant && liveStage(liveAssistant) ? (
               <p aria-live="polite" className="chat-message__stage">
@@ -251,19 +253,43 @@ export function ChatWorkbench({
             disabled={composerDisabled}
             id="company-chat-question"
             maxLength={2_000}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              resizeComposer(event.currentTarget);
+            }}
+            onKeyDown={(event) => {
+              // Enter sends, Shift+Enter breaks the line — the convention
+              // every modern chat UI trains people on.
+              if (event.key !== "Enter" || event.shiftKey) return;
+              if (event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              submit();
+            }}
             placeholder={copy.placeholder}
-            rows={3}
+            ref={composer}
+            rows={1}
             value={draft}
           />
-          <button
-            aria-label={copy.send}
-            disabled={composerDisabled || !draft.trim()}
-            title={chat.streaming ? copy.sending : copy.send}
-            type="submit"
-          >
-            <span aria-hidden="true">↑</span>
-          </button>
+          {chat.streaming ? (
+            <button
+              aria-label={copy.stop}
+              className="chat-composer__stop"
+              onClick={() => chat.stop()}
+              title={copy.stop}
+              type="button"
+            >
+              <span aria-hidden="true">■</span>
+            </button>
+          ) : (
+            <button
+              aria-label={copy.send}
+              disabled={composerDisabled || !draft.trim()}
+              title={copy.send}
+              type="submit"
+            >
+              <span aria-hidden="true">↑</span>
+            </button>
+          )}
         </form>
         <div className="chat-composer__meta">
           <span className="chat-composer__web" title={copy.webAutomatic}>WEB · AUTO</span>
@@ -289,7 +315,7 @@ function MessageBubble({
   if (message.role === "user") {
     return (
       <article className="chat-message chat-message--user">
-        <MessageIdentity label={copy.you} role="user" />
+        <MessageIdentity label={copy.you} />
         <div className="chat-message__body">
           <p>{messageText(message) || metadata.content}</p>
         </div>
@@ -299,7 +325,7 @@ function MessageBubble({
   if (metadata.state === "failed") {
     return (
       <article className="chat-message chat-message--assistant chat-message--failed">
-        <MessageIdentity label={copy.agent} role="assistant" />
+        <MessageIdentity label={copy.agent} />
         <div className="chat-message__body">
           <p>{errorCopy(metadata.errorCode ?? null, copy)}</p>
           <button type="button" onClick={onRetry}>{copy.retry}</button>
@@ -313,14 +339,17 @@ function MessageBubble({
   ) {
     return (
       <article className="chat-message chat-message--assistant chat-message--plain">
-        <MessageIdentity label={copy.agent} role="assistant" />
-        <div className="chat-message__body"><p>{metadata.content}</p></div>
+        <MessageIdentity label={copy.agent} />
+        <div className="chat-message__body">
+          <p>{metadata.content}</p>
+          <MessageActions copy={copy} text={metadata.content ?? ""} />
+        </div>
       </article>
     );
   }
   return (
     <article className="chat-message chat-message--assistant">
-      <MessageIdentity label={copy.agent} role="assistant" />
+      <MessageIdentity label={copy.agent} />
       <div className="chat-message__body">
         <AnswerSections
           citations={metadata.citations ?? []}
@@ -328,24 +357,57 @@ function MessageBubble({
           copy={copy}
           coverage={metadata.coverage}
         />
+        <MessageActions copy={copy} text={metadata.content ?? ""} />
       </div>
     </article>
   );
 }
 
-function MessageIdentity({
-  label,
-  role,
+/**
+ * Who is speaking is conveyed visually by alignment and surface, the way
+ * Claude and ChatGPT do it. Assistive tech still needs the label, so it stays
+ * in the accessibility tree rather than on screen.
+ */
+function MessageIdentity({ label }: { label: string }) {
+  return <span className="sr-only">{label}</span>;
+}
+
+function MessageActions({
+  copy,
+  text,
 }: {
-  label: string;
-  role: "assistant" | "user";
+  copy: CompanyChatCopy;
+  text: string;
 }) {
+  const [copied, setCopied] = useState(false);
+  if (!text) return null;
   return (
-    <header className="chat-message__identity">
-      <span aria-hidden="true">{role === "assistant" ? "E" : "Y"}</span>
-      <strong>{label}</strong>
-    </header>
+    <div className="chat-message__actions">
+      <button
+        aria-label={copy.copy}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1_600);
+          } catch {
+            setCopied(false);
+          }
+        }}
+        type="button"
+      >
+        {copied ? copy.copied : copy.copy}
+      </button>
+    </div>
   );
+}
+
+/** Grow the composer with its content, the way every modern chat input does. */
+function resizeComposer(node: HTMLTextAreaElement | null, reset = false): void {
+  if (!node) return;
+  node.style.height = "auto";
+  if (reset) return;
+  node.style.height = `${Math.min(node.scrollHeight, 200)}px`;
 }
 
 function EmptyPrompt({
@@ -360,9 +422,9 @@ function EmptyPrompt({
       <p>{copy.empty}</p>
       <span>{copy.suggestedLabel}</span>
       <div>
-        {copy.suggestedQuestions.map((question, index) => (
+        {copy.suggestedQuestions.map((question) => (
           <button key={question} type="button" onClick={() => onSelect(question)}>
-            <small>0{index + 1}</small>{question}
+            {question}
           </button>
         ))}
       </div>

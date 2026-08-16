@@ -367,6 +367,7 @@ export function useCompanyChat({
     selectConversation,
     send,
     startFresh,
+    stop,
     streaming,
   };
 }

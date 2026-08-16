@@ -15,7 +15,7 @@ test("guest completes two messages and receives a third-message 429", async ({ p
   const third = await postMessage(page, conversationId, crypto.randomUUID(), "One more question");
 
   expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
-  expect(ssePayload(second.body, "complete").quota.remaining).toBe(0);
+  expect((ssePayload(second.body, "complete").quota as { remaining: number }).remaining).toBe(0);
   expect(JSON.parse(third.body).code).toBe("CHAT_DAILY_QUOTA_EXCEEDED");
 });
 
@@ -29,8 +29,8 @@ test("repeated request ID replays without extra usage", async ({ page }) => {
     (await fetch("/api/research/chat-quota")).json(),
   );
 
-  expect(ssePayload(first.body, "complete").message.id).toBe(
-    ssePayload(replay.body, "complete").message.id,
+  expect((ssePayload(first.body, "complete").message as { id: string }).id).toBe(
+    (ssePayload(replay.body, "complete").message as { id: string }).id,
   );
   expect(quota.used).toBe(1);
 });
@@ -234,13 +234,13 @@ async function postMessage(
   }, { conversationId, question, requestId });
 }
 
-function ssePayload(body: string, kind: string) {
+function ssePayload(body: string, kind: string): Record<string, unknown> {
   // AI SDK UI Message Stream: each frame is `data: {"type":"data-<kind>",...}`.
   for (const block of body.split("\n\n")) {
     for (const line of block.split("\n")) {
       if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
       const part = JSON.parse(line.slice(6)) as { type: string; data?: unknown };
-      if (part.type === `data-${kind}`) return part.data as never;
+      if (part.type === `data-${kind}`) return part.data as Record<string, unknown>;
     }
   }
   throw new Error(`Missing ${kind} stream part`);
