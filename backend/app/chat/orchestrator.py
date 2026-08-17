@@ -148,7 +148,6 @@ class ResearchOrchestrator:
             analysis_skills=route.analysis_skills,
             retrieval_strategy=route.retrieval_strategy,
         )
-        metrics.provider_calls += 1
         metrics.stage_duration_ms[STAGE_RETRIEVAL] = _elapsed_ms(started)
         state["internal"] = internal
 
@@ -163,7 +162,6 @@ class ResearchOrchestrator:
             conversation_id=state["conversation_id"],
             assistant_message_id=state["assistant_message_id"],
         )
-        metrics.provider_calls += 1
         metrics.stage_duration_ms[STAGE_WEB] = _elapsed_ms(started)
         state["prepared"] = prepared
 
@@ -179,8 +177,7 @@ class ResearchOrchestrator:
         )
         if metrics.prompt_bytes == 0:
             metrics.prompt_bytes = sum(
-                len(record.source_text.encode())
-                for record in prepared.evidence.records
+                len(record.source_text.encode()) for record in prepared.evidence.records
             )
         metrics.stage_duration_ms[STAGE_COMPOSE] = _elapsed_ms(started)
         state["plan"] = plan

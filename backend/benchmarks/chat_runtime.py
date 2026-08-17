@@ -22,6 +22,7 @@ from app.chat.runtime_metrics import (
     RuntimeMetrics,
     begin_runtime_metrics,
     end_runtime_metrics,
+    record_provider_call,
 )
 from app.chat.schemas import (
     AnswerEvidencePack,
@@ -86,10 +87,12 @@ class _Pipeline:
 
     async def prepare_internal(self, **_: Any) -> object:
         self.calls += 1
+        record_provider_call()
         return {"records": []}
 
     async def add_web(self, **_: Any) -> PreparedAnswerEvidence:
         self.calls += 1
+        record_provider_call()
         return PreparedAnswerEvidence(
             AnswerEvidencePack(
                 company_id=1,

@@ -13,12 +13,14 @@ from app.chat.intents import RetrievalStrategy
 from app.chat.market_analysis_skills import MarketAnalysisSkill
 from app.chat.orchestrator import PreparedAnswerEvidence
 from app.chat.retrieval import HybridFilingRetriever, RewriteRequest
+from app.chat.runtime_metrics import record_provider_call
 from app.chat.schemas import (
     AnswerEvidencePack,
     ApprovedEvidenceRecord,
     EvidenceCandidate,
     StructuredContextPack,
 )
+from app.chat.skills.contracts import SkillExecution
 from app.chat.skills.executor import DeterministicSkillExecutor
 from app.chat.structured_repository import SqlStructuredContextRepository
 from app.chat.web_search import (
@@ -146,17 +148,17 @@ class CompanyResearchEvidencePipeline:
         market_gaps: list[str] = []
         selected_skills = analysis_skills or []
         filing = self._repository.latest_filing(company.id)
-        market_task = (
-            asyncio.create_task(
+        market_task = None
+        if selected_skills and self._market_analysis is not None:
+            record_provider_call()
+            market_task = asyncio.create_task(
                 self._market_analysis.collect(
                     company=company, question=question, skills=selected_skills
                 )
             )
-            if selected_skills and self._market_analysis is not None
-            else None
-        )
         filing_task = None
         if filing is not None and self._repository.filing_is_indexed(filing.id):
+            record_provider_call()
             filing_task = asyncio.create_task(
                 self._retrieve_filing(
                     company=company,
@@ -275,7 +277,20 @@ class CompanyResearchEvidencePipeline:
     ) -> PreparedAnswerEvidence:
         if internal.company.id != company.id or company.id is None:
             raise ValueError("internal evidence company mismatch")
-        if _web_search_needed(internal, question):
+        internal_pack = AnswerEvidencePack(
+            company_id=company.id,
+            company_name=company.name,
+            symbol=company.symbol,
+            records=list(internal.records),
+            evidence_gaps=list(internal.evidence_gaps),
+            web_search_used=False,
+        )
+        internal_executions = self._skill_executor.evaluate(
+            internal.analysis_skills,
+            internal_pack,
+        )
+        if _web_search_needed(internal, question, internal_executions):
+            record_provider_call()
             result = await self._web_search.search(
                 WebSearchRequest(
                     question=question,
@@ -363,7 +378,24 @@ def _filing_record(
     )
 
 
-def _web_search_needed(internal: InternalEvidence, question: str) -> bool:
+def _web_search_needed(
+    internal: InternalEvidence,
+    question: str,
+    skill_executions: tuple[SkillExecution, ...] = (),
+) -> bool:
+    if skill_executions:
+        if all(execution.status == "completed" for execution in skill_executions):
+            return False
+        searchable_missing = {
+            item
+            for execution in skill_executions
+            for item in execution.missing_inputs
+            if item != "option_legs"
+        }
+        if searchable_missing:
+            return True
+    if internal.coverage == "complete" and internal.records:
+        return False
     normalized = question.casefold()
     if any(marker in normalized for marker in _CURRENT_WEB_MARKERS):
         return True

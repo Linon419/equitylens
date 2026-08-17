@@ -2,7 +2,11 @@ from datetime import UTC, datetime
 
 import pandas as pd
 import pytest
+from pydantic_ai.models.test import TestModel
 
+from app.chat.pydantic_agents import PydanticAIAnswerAgent
+from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
+from app.chat.skills.executor import DeterministicSkillExecutor
 from app.chat.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.models.company_model import Company
 
@@ -15,6 +19,7 @@ class FakeTicker:
         self.info = {
             "currentPrice": 110.0 if symbol == "AAPL" else 55.0,
             "previousClose": 108.0,
+            "currency": "USD",
             "marketCap": 1_000_000_000,
             "sharesOutstanding": 10_000_000,
             "floatShares": 8_000_000,
@@ -145,6 +150,61 @@ async def test_yahoo_general_payload_includes_recent_price_history() -> None:
     assert '"Close"' in records[0].source_text
     assert '"short_horizon_scenario"' in records[0].source_text
     assert '"bull_range"' in records[0].source_text
+
+
+@pytest.mark.asyncio
+async def test_yahoo_wrapped_payload_repairs_weak_short_horizon_answer() -> None:
+    provider = YahooMarketAnalysisProvider(FakeTicker, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+    records = await provider.collect(
+        company=company,
+        question="预估一下下周的股价会是多少。",
+        skills=["yfinance-data", "sepa-strategy"],
+    )
+    evidence = AnswerEvidencePack(
+        company_id=1,
+        company_name=company.name,
+        symbol=company.symbol,
+        records=records,
+        evidence_gaps=[],
+        web_search_used=False,
+    )
+    executions = DeterministicSkillExecutor().evaluate(
+        ["yfinance-data", "sepa-strategy"], evidence
+    )
+    weak = ResearchAnswerPlan.model_validate(
+        {
+            "direct_conclusion": {"text": "无法准确预估下周股价。"},
+            "key_evidence": [{"text": "当前股价为 110 美元。"}],
+            "risks_and_uncertainties": [{"text": "短期预测具有不确定性。"}],
+            "sources": [],
+            "evidence_coverage": "partial",
+            "web_search_used": False,
+        }
+    )
+    agent = PydanticAIAnswerAgent(
+        TestModel(custom_output_args=weak.model_dump(mode="json"))
+    )
+
+    result = await agent.create_plan(
+        "预估一下下周的股价会是多少。",
+        evidence,
+        locale="zh-CN",
+        analysis_skills=["yfinance-data", "sepa-strategy"],
+        skill_executions=executions,
+    )
+
+    assert [execution.status for execution in executions] == [
+        "completed",
+        "completed",
+    ]
+    answer = " ".join(
+        [result.direct_conclusion.text, *(point.text for point in result.key_evidence)]
+    )
+    assert all(label in answer for label in ("Bull range", "Base range", "Bear range"))
+    assert "Ticker: AAPL" in answer
+    assert "provider limitations" in answer
+    assert "Trend conditions" in answer
 
 
 @pytest.mark.asyncio

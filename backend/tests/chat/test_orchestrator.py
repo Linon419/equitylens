@@ -12,6 +12,7 @@ from app.chat.orchestrator import (
     ResearchOrchestrator,
     RuntimeMetrics,
 )
+from app.chat.runtime_metrics import record_provider_call
 from app.chat.schemas import (
     AnswerEvidencePack,
     ChatReadiness,
@@ -72,11 +73,13 @@ class FakePipeline:
     web_error: BaseException | None = None
 
     async def prepare_internal(self, **_: Any) -> object:
+        record_provider_call()
         if self.internal_error is not None:
             raise self.internal_error
         return {"records": []}
 
     async def add_web(self, **_: Any) -> PreparedAnswerEvidence:
+        record_provider_call()
         if self.web_error is not None:
             raise self.web_error
         return PreparedAnswerEvidence(

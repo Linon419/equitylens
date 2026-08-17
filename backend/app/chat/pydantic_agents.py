@@ -60,6 +60,8 @@ class _AnswerDeps:
     evidence_ids: frozenset[str]
     skill_executions: tuple[SkillExecution, ...]
     output_contracts: tuple[tuple[str, tuple[str, ...]], ...]
+    scenario_evidence: AnswerEvidencePack | None = None
+    scenario_locale: Literal["en-US", "zh-CN"] | None = None
 
 
 StructuredOutputMethod = Literal["json_schema", "function_calling", "json_mode"]
@@ -206,6 +208,15 @@ class PydanticAIAnswerAgent:
         def validate_evidence_ids(
             ctx: RunContext[_AnswerDeps], plan: ResearchAnswerPlan
         ) -> ResearchAnswerPlan:
+            if (
+                ctx.deps.scenario_evidence is not None
+                and ctx.deps.scenario_locale is not None
+            ):
+                plan = ensure_price_scenario_answer(
+                    plan,
+                    ctx.deps.scenario_evidence,
+                    locale=ctx.deps.scenario_locale,
+                )
             cited = {
                 evidence_id
                 for point in (
@@ -267,6 +278,7 @@ class PydanticAIAnswerAgent:
         evidence_ids = frozenset(
             record.candidate.evidence_id for record in evidence.records
         )
+        price_scenario_required = requires_short_horizon_price_scenario(question)
         output_contracts = tuple(
             (
                 execution.skill_id,
@@ -282,6 +294,8 @@ class PydanticAIAnswerAgent:
                         evidence_ids,
                         skill_executions,
                         output_contracts,
+                        evidence if price_scenario_required else None,
+                        locale if price_scenario_required else None,  # type: ignore[arg-type]
                     ),
                     instructions=instructions,
                 )
@@ -291,7 +305,7 @@ class PydanticAIAnswerAgent:
             raise AnswerProviderError() from None
         except Exception:
             raise AnswerProviderError() from None
-        if requires_short_horizon_price_scenario(question):
+        if price_scenario_required:
             return ensure_price_scenario_answer(plan, evidence, locale=locale)
         return plan
 
@@ -342,11 +356,7 @@ def _validate_skill_contracts(
         )
         if not any(marker in answer_text for marker in disclosure_markers):
             missing = sorted(
-                {
-                    item
-                    for execution in incomplete
-                    for item in execution.missing_inputs
-                }
+                {item for execution in incomplete for item in execution.missing_inputs}
             )
             raise ModelRetry(f"Disclose missing skill inputs: {missing}")
     contracts = dict(deps.output_contracts)

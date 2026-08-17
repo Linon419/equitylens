@@ -20,7 +20,6 @@ def test_all_vendored_skills_validate_at_startup() -> None:
     assert registry.get("company-valuation").required_providers == (
         "filing",
         "yahoo",
-        "web",
     )
 
 
@@ -53,9 +52,7 @@ def test_application_factory_preloads_skill_registry(monkeypatch) -> None:
 def test_compiled_prompt_contains_only_selected_skills_and_is_bounded() -> None:
     registry = get_skill_registry()
 
-    prompt = registry.compile_prompt(
-        ("company-valuation", "stock-liquidity"), "en-US"
-    )
+    prompt = registry.compile_prompt(("company-valuation", "stock-liquidity"), "en-US")
 
     assert "## Skill: company-valuation" in prompt
     assert "## Skill: stock-liquidity" in prompt
@@ -110,9 +107,7 @@ def test_manifest_rejects_source_group_outside_vendor_root(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="escapes vendor root"):
         SkillRegistry(
             vendor_manifest=vendor_root / "manifest.json",
-            wiring_manifest=(
-                repository_root / "backend/app/chat/skills/manifest.yaml"
-            ),
+            wiring_manifest=(repository_root / "backend/app/chat/skills/manifest.yaml"),
         )
 
 

@@ -89,9 +89,17 @@ def sepa_payload(
     market_history = history(ticker, period="2y")
     close = column(market_history, "Close")
     volume = column(market_history, "Volume")
+    observation_counts = {
+        "price_history": _observation_count(close),
+        "volume_history": _observation_count(volume),
+    }
     benchmark_close = column(history(benchmark, period="1y"), "Close")
     if close is None or close.empty:
-        return {"quote": quote, "technical_data": None}
+        return {
+            "quote": quote,
+            "technical_data": None,
+            "observation_counts": observation_counts,
+        }
     price = last_float(close)
     ma50 = tail_mean(close, 50)
     ma150 = tail_mean(close, 150)
@@ -105,6 +113,7 @@ def sepa_payload(
     recent_returns = close.pct_change(fill_method=None).dropna()
     return {
         "quote": quote,
+        "observation_counts": observation_counts,
         "moving_averages": {"sma_50": ma50, "sma_150": ma150, "sma_200": ma200},
         "52_week": {"high": high_52, "low": low_52},
         "trend_template": _trend_template(
@@ -182,6 +191,10 @@ def liquidity_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]:
     float_shares = number(quote.get("floatShares"))
     return {
         "quote": quote,
+        "observation_counts": {
+            "price_history": _observation_count(close),
+            "volume_history": _observation_count(volume),
+        },
         "spread_percent": rounded(spread),
         "average_daily_volume_20d": rounded(adv20, 2),
         "average_daily_volume_60d": rounded(adv60, 2),
@@ -198,6 +211,15 @@ def liquidity_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]:
             "market impact requires an order size and remains model-based",
         ],
     }
+
+
+def _observation_count(values: Any) -> int:
+    if values is None:
+        return 0
+    try:
+        return int(values.count())
+    except (AttributeError, TypeError, ValueError):
+        return 0
 
 
 def _correlation_pair(base: Any, compared: Any, symbol: str) -> dict | None:

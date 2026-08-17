@@ -37,3 +37,9 @@ def record_prompt_bytes(size: int) -> None:
     metrics = _CURRENT_METRICS.get()
     if metrics is not None:
         metrics.prompt_bytes += size
+
+
+def record_provider_call() -> None:
+    metrics = _CURRENT_METRICS.get()
+    if metrics is not None:
+        metrics.provider_calls += 1

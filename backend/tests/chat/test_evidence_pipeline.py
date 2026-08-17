@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
@@ -12,6 +13,11 @@ from app.chat.evidence_pipeline import (
     DeterministicConversationSummarizer,
 )
 from app.chat.retrieval import ChunkCandidate, FilingRetrievalResult
+from app.chat.runtime_metrics import (
+    RuntimeMetrics,
+    begin_runtime_metrics,
+    end_runtime_metrics,
+)
 from app.chat.schemas import (
     ApprovedEvidenceRecord,
     ChatReadiness,
@@ -275,25 +281,30 @@ async def test_pipeline_combines_relevant_structured_filing_and_web_evidence() -
     )
     question = "How does Apple's supply chain affect its business?"
 
-    internal = await pipeline.prepare_internal(
-        company=company,
-        structured_context=structured_pack(),
-        question=question,
-        context_labels=["TSMC"],
-        history=["user: Earlier question"],
-        summary="Earlier summary",
-        locale="en-US",
-        analysis_skills=["stock-liquidity"],
-    )
-    prepared = await pipeline.add_web(
-        internal=internal,
-        company=company,
-        question=question,
-        locale="en-US",
-        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
-        conversation_id=uuid4(),
-        assistant_message_id=uuid4(),
-    )
+    metrics = RuntimeMetrics()
+    begin_runtime_metrics(metrics)
+    try:
+        internal = await pipeline.prepare_internal(
+            company=company,
+            structured_context=structured_pack(),
+            question=question,
+            context_labels=["TSMC"],
+            history=["user: Earlier question"],
+            summary="Earlier summary",
+            locale="en-US",
+            analysis_skills=["stock-liquidity"],
+        )
+        prepared = await pipeline.add_web(
+            internal=internal,
+            company=company,
+            question=question,
+            locale="en-US",
+            principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+            conversation_id=uuid4(),
+            assistant_message_id=uuid4(),
+        )
+    finally:
+        end_runtime_metrics()
 
     assert [record.candidate.source_kind for record in internal.records] == [
         "graph",
@@ -316,6 +327,7 @@ async def test_pipeline_combines_relevant_structured_filing_and_web_evidence() -
         == "a" * 64
     )
     assert page.body_text.startswith(prepared.evidence.records[-1].candidate.excerpt)
+    assert metrics.provider_calls == 3
 
 
 @pytest.mark.asyncio
@@ -442,6 +454,70 @@ async def test_pipeline_searches_web_for_next_week_price_scenario() -> None:
 
     assert len(web.calls) == 1
     assert prepared.evidence.web_search_used is False
+
+
+@pytest.mark.asyncio
+async def test_pipeline_skips_web_when_selected_skill_inputs_are_complete() -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    candidate = EvidenceCandidate(
+        evidence_id="financial:yahoo:yfinance-data:AAPL",
+        source_kind="financial",
+        source_id="yfinance-data:AAPL",
+        title="AAPL Yahoo market analysis · yfinance-data",
+        source_url="https://finance.yahoo.com/quote/AAPL",
+        source_anchor="yfinance-data",
+        excerpt="AAPL current price: 200 USD.",
+        published_at=None,
+        retrieved_at=NOW,
+        source_tier="trusted_secondary",
+        verification="supporting",
+        attributes={"provider": "yfinance", "analysis_skill": "yfinance-data"},
+    )
+    market = FakeMarketAnalysis(
+        ApprovedEvidenceRecord(
+            company_id=1,
+            candidate=candidate,
+            source_text=json.dumps(
+                {
+                    "provider": "Yahoo Finance via yfinance",
+                    "retrieved_at": NOW.isoformat(),
+                    "data": {"quote": {"currentPrice": 200, "currency": "USD"}},
+                }
+            ),
+        )
+    )
+    web = FakeWebSearch(WebSearchResult(decision="agent_requested"))
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FakeRetriever(chunk),
+        web,
+        market,
+        now=lambda: NOW,
+    )
+    question = "What is the current AAPL stock price?"
+
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question=question,
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="en-US",
+        analysis_skills=["yfinance-data"],
+    )
+    prepared = await pipeline.add_web(
+        internal=internal,
+        company=company,
+        question=question,
+        locale="en-US",
+        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+        conversation_id=uuid4(),
+        assistant_message_id=uuid4(),
+    )
+
+    assert web.calls == []
+    assert prepared.skill_executions[0].status == "completed"
 
 
 @dataclass

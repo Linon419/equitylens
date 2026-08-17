@@ -102,6 +102,13 @@ def test_dockerfiles_use_pinned_runtimes_and_reproducible_installs() -> None:
     assert "/app/.next/standalone" in frontend
 
 
+def test_root_docker_context_excludes_environment_secrets() -> None:
+    entries = set((ROOT / ".dockerignore").read_text().splitlines())
+
+    assert {".env", ".env.*", "**/.env", "**/.env.*"} <= entries
+    assert {"!.env.example", "!**/.env.example"} <= entries
+
+
 def test_migration_runtime_includes_alembic() -> None:
     pyproject = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text())
     package = json.loads((ROOT / "frontend" / "package.json").read_text())
@@ -182,9 +189,7 @@ def test_environment_template_contains_placeholders_only() -> None:
 def test_native_backend_template_uses_local_service_addresses() -> None:
     template = (ROOT / "backend" / ".env.example").read_text()
 
-    assert (
-        "DATABASE_URL=postgresql://app:app@localhost:5432/equitylens" in template
-    )
+    assert "DATABASE_URL=postgresql://app:app@localhost:5432/equitylens" in template
     assert "REDIS_URL=redis://localhost:6379/0" in template
     assert "S3_ENDPOINT_URL=http://localhost:9000" in template
     assert "OPENAI_BASE_URL=" in template
