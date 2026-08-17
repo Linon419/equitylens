@@ -11,7 +11,8 @@ from sqlmodel import Session
 from app.chat.ai_sdk_stream import ChatStreamEvent
 from app.chat.answer_schemas import stored_response_kind
 from app.chat.citation_binding import bind_answer_citations
-from app.chat.graph import (
+from app.chat.intents import AgentRouteDecision
+from app.chat.orchestrator import (
     AnswerAgent,
     ChatGraphServices,
     ChatGraphState,
@@ -20,10 +21,8 @@ from app.chat.graph import (
     EvidencePipeline,
     IntentRouter,
     PreparedAnswerEvidence,
-    build_chat_graph,
-    run_chat_graph,
+    ResearchOrchestrator,
 )
-from app.chat.intents import AgentRouteDecision
 from app.chat.quota import ChatQuotaLease, ChatQuotaService
 from app.chat.repository import ConversationRepository
 from app.chat.schemas import (
@@ -120,7 +119,7 @@ class CompanyResearchChatService:
         self._answer_agent = answer_agent
         self._summarizer = summarizer
         self._now = now or (lambda: datetime.now(UTC))
-        self._graph = build_chat_graph(
+        self._orchestrator = ResearchOrchestrator(
             ChatGraphServices(
                 intent_router=intent_router,
                 evidence_pipeline=evidence_pipeline,
@@ -390,7 +389,7 @@ class CompanyResearchChatService:
                 "assistant_message_id": assistant.id,
             }
             final: dict = {}
-            async for kind, value in run_chat_graph(self._graph, state):
+            async for kind, value in self._orchestrator.run(state):
                 if kind == "stage":
                     stage = value
                     yield self._stage_event(stage)
@@ -398,6 +397,17 @@ class CompanyResearchChatService:
                     final = value
 
             route = final["route"]
+            metrics = final.get("runtime_metrics")
+            if metrics is not None:
+                logger.info(
+                    "Chat runtime metrics model_calls={} retries={} providers={} "
+                    "prompt_bytes={} stages={}",
+                    metrics.model_calls,
+                    metrics.validation_retries,
+                    metrics.provider_calls,
+                    metrics.prompt_bytes,
+                    metrics.stage_duration_ms,
+                )
             if route.interaction_mode != "research":
                 stored = self._complete_plain_answer(
                     assistant=assistant,

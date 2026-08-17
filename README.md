@@ -217,8 +217,12 @@ Implementation entry points:
   runs structured company-intelligence generation.
 - [`backend/app/supply_chain/openai_agent.py`](backend/app/supply_chain/openai_agent.py)
   drives graph research with bounded tools and schemas.
-- [`backend/app/chat/openai_agent.py`](backend/app/chat/openai_agent.py) handles
-  conversation routing and answer planning.
+- [`backend/app/chat/pydantic_agents.py`](backend/app/chat/pydantic_agents.py)
+  handles typed conversation routing and answer validation.
+- [`backend/app/chat/orchestrator.py`](backend/app/chat/orchestrator.py) runs the
+  low-overhead research stages and preserves the AI SDK stream contract.
+- [`backend/app/chat/skills/registry.py`](backend/app/chat/skills/registry.py)
+  loads selected vendored finance skills once and compiles bounded prompts.
 - [`backend/app/chat/citation_binding.py`](backend/app/chat/citation_binding.py)
   keeps final claims attached to durable evidence.
 

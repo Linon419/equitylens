@@ -84,7 +84,10 @@ class AnswerPlanningRequest:
                 1,
                 {
                     "role": "system",
-                    "content": market_analysis_playbook(self.analysis_skills),
+                    "content": market_analysis_playbook(
+                        self.analysis_skills,
+                        self.locale,
+                    ),
                 },
             )
         if requires_short_horizon_price_scenario(self.question):

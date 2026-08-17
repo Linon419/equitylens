@@ -8,6 +8,14 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from openai import AsyncOpenAI
+from pydantic_ai.models import Model
+from pydantic_ai.models.openai import (
+    OpenAIChatModel,
+    OpenAIChatModelSettings,
+    OpenAIResponsesModel,
+    OpenAIResponsesModelSettings,
+)
+from pydantic_ai.providers.openai import OpenAIProvider
 from sqlmodel import Session, select
 
 from app.auth.contracts import GoogleVerifier
@@ -26,14 +34,7 @@ from app.chat.evidence_pipeline import (
 )
 from app.chat.fallbacks import DeterministicCompanyRouter
 from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
-from app.chat.openai_agent import (
-    ChatCompletionsPlanningModel,
-    ChatCompletionsRoutingModel,
-    CitationBoundAnswerAgent,
-    ModelDirectedIntentRouter,
-    OpenAIResponsesPlanningModel,
-    OpenAIResponsesRoutingModel,
-)
+from app.chat.pydantic_agents import PydanticAIAnswerAgent, PydanticAIIntentRouter
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
 from app.chat.repository import ConversationRepository
 from app.chat.retrieval import (
@@ -660,10 +661,12 @@ ChatContextProviderDep = Annotated[
 
 
 async def get_chat_openai_client() -> AsyncIterator[AsyncOpenAI | None]:
-    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
-        yield None
-        return
-    client = create_responses_client()
+    client = AsyncOpenAI(
+        api_key=settings.LLM_API_KEY_VALUE,
+        base_url=settings.LLM_BASE_URL_VALUE,
+        organization=settings.LLM_ORGANIZATION,
+        max_retries=0,
+    )
     try:
         yield client
     finally:
@@ -837,68 +840,83 @@ ChatEvidencePipelineDep = Annotated[
 
 def get_chat_answer_agent(
     client: ChatOpenAIClientDep,
-) -> CitationBoundAnswerAgent:
-    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
-        return CitationBoundAnswerAgent(
-            ChatCompletionsPlanningModel(
-                create_fast_chat_model(
-                    model=settings.CHAT_MODEL,
-                    temperature=0,
-                    timeout=55,
-                    max_tokens=4_000,
-                    max_retries=2,
-                ),
-                model_id=settings.CHAT_MODEL,
-                structured_output_method=(settings.LLM_STRUCTURED_OUTPUT_METHOD.value),
-            )
-        )
+) -> PydanticAIAnswerAgent:
     if client is None:
-        raise RuntimeError("OpenAI Responses client is unavailable")
-    return CitationBoundAnswerAgent(
-        OpenAIResponsesPlanningModel(
+        raise RuntimeError("Chat model client is unavailable")
+    return PydanticAIAnswerAgent(
+        _pydantic_chat_model(
             client,
-            model_id=settings.CHAT_MODEL,
-        )
+            max_tokens=4_000,
+            timeout=55,
+        ),
+        structured_output_method=settings.LLM_STRUCTURED_OUTPUT_METHOD.value,
     )
 
 
 ChatAnswerAgentDep = Annotated[
-    CitationBoundAnswerAgent,
+    PydanticAIAnswerAgent,
     Depends(get_chat_answer_agent),
 ]
 
 
 def get_chat_intent_router(
     client: AsyncOpenAI | None = Depends(get_chat_openai_client),  # noqa: B008
-) -> DeterministicCompanyRouter | ModelDirectedIntentRouter:
-    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
-        return ModelDirectedIntentRouter(
-            ChatCompletionsRoutingModel(
-                create_fast_chat_model(
-                    model=settings.CHAT_MODEL,
-                    temperature=0,
-                    timeout=15,
-                    max_tokens=1_000,
-                    max_retries=1,
-                ),
-                model_id=settings.CHAT_MODEL,
-                structured_output_method=(settings.LLM_STRUCTURED_OUTPUT_METHOD.value),
-            )
-        )
-    if client is not None:
-        return ModelDirectedIntentRouter(
-            OpenAIResponsesRoutingModel(
-                client,
-                model_id=settings.CHAT_MODEL,
-            )
-        )
-    return DeterministicCompanyRouter()
+) -> DeterministicCompanyRouter | PydanticAIIntentRouter:
+    if client is None:
+        return DeterministicCompanyRouter()
+    return PydanticAIIntentRouter(
+        _pydantic_chat_model(
+            client,
+            max_tokens=1_000,
+            timeout=15,
+        ),
+        structured_output_method=settings.LLM_STRUCTURED_OUTPUT_METHOD.value,
+    )
 
 
 ChatIntentRouterDep = Annotated[
-    DeterministicCompanyRouter | ModelDirectedIntentRouter,
+    DeterministicCompanyRouter | PydanticAIIntentRouter,
     Depends(get_chat_intent_router),
 ]
+
+
+def _pydantic_chat_model(
+    client: AsyncOpenAI,
+    *,
+    max_tokens: int,
+    timeout: float,
+) -> Model:
+    provider = OpenAIProvider(openai_client=client)
+    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
+        return OpenAIChatModel(
+            settings.CHAT_MODEL,
+            provider=provider,
+            settings=OpenAIChatModelSettings(
+                temperature=0,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                extra_body=_pydantic_thinking_body(),
+            ),
+        )
+    return OpenAIResponsesModel(
+        settings.CHAT_MODEL,
+        provider=provider,
+        settings=OpenAIResponsesModelSettings(
+            max_tokens=max_tokens,
+            timeout=timeout,
+            openai_store=False,
+        ),
+    )
+
+
+def _pydantic_thinking_body() -> object | None:
+    if not settings.CHAT_MODEL.startswith("deepseek-v4-"):
+        return None
+    if (settings.LLM_BASE_URL_VALUE or "").rstrip("/") != "https://api.deepseek.com":
+        return None
+    if settings.LLM_THINKING.value == "disabled":
+        return {"thinking": {"type": "disabled"}}
+    return {"reasoning": {"effort": settings.LLM_THINKING_EFFORT.value}}
 
 
 def get_chat_service(

@@ -1,0 +1,57 @@
+context_limit_bytes: 16384
+skills:
+  company-valuation:
+    trigger_hints: [DCF, fair value, intrinsic value, valuation, 估值, 合理价]
+    required_providers: [filing, yahoo, web]
+    required_evidence_fields: [current_price, financial_statements, shares_outstanding]
+    output_contract: [assumptions, DCF, relative valuation, Bull/Base/Bear, sensitivity]
+  earnings-preview:
+    trigger_hints: [earnings preview, upcoming earnings, consensus, 财报预期, 财报前]
+    required_providers: [yahoo, web]
+    required_evidence_fields: [earnings_date, estimates, earnings_history]
+    output_contract: [consensus, revisions, surprise history, thesis risks]
+  earnings-recap:
+    trigger_hints: [earnings recap, earnings results, beat or miss, 财报复盘, 业绩复盘]
+    required_providers: [filing, yahoo, web]
+    required_evidence_fields: [actuals, estimates, price_history]
+    output_contract: [surprises, margins, price reaction, guidance]
+  estimate-analysis:
+    trigger_hints: [estimate revision, analyst estimates, consensus, 预期修正, 一致预期]
+    required_providers: [yahoo, web]
+    required_evidence_fields: [earnings_estimates, revenue_estimates, revisions]
+    output_contract: [estimate levels, revision direction, dispersion, confidence]
+  etf-premium:
+    trigger_hints: [ETF premium, discount to NAV, NAV premium, ETF 溢价, ETF 折价]
+    required_providers: [yahoo, web]
+    required_evidence_fields: [market_price, NAV, bid_ask]
+    output_contract: [premium calculation, timestamp, peer context, dealer-positioning sign convention, upper-bound heuristics, limitations]
+  options-payoff:
+    trigger_hints: [option payoff, call spread, put spread, 期权收益, 盈亏图]
+    required_providers: [yahoo]
+    required_evidence_fields: [option_legs, spot_price]
+    output_contract: [net premium, breakevens, max profit, max loss, key risks]
+  saas-valuation-compression:
+    trigger_hints: [valuation compression, ARR multiple, SaaS valuation, 估值压缩]
+    required_providers: [web]
+    required_evidence_fields: [dated_valuations, ARR]
+    output_contract: [multiple series, cause attribution, public comparables, confidence]
+  sepa-strategy:
+    trigger_hints: [SEPA, Minervini, VCP, trend template, 趋势模板]
+    required_providers: [yahoo]
+    required_evidence_fields: [price_history, volume_history]
+    output_contract: [trend conditions, pivot, buy zone, stop scenario, confidence]
+  stock-correlation:
+    trigger_hints: [correlation, beta, pair trading, 相关性, 对冲标的]
+    required_providers: [yahoo]
+    required_evidence_fields: [adjusted_returns, comparison_tickers]
+    output_contract: [correlation, beta, R-squared, rolling stability, limitations]
+  stock-liquidity:
+    trigger_hints: [liquidity, bid-ask, Amihud, 流动性, 买卖价差]
+    required_providers: [yahoo]
+    required_evidence_fields: [bid_ask, price_history, volume_history]
+    output_contract: [spread, dollar volume, turnover, Amihud, market impact]
+  yfinance-data:
+    trigger_hints: [quote, price history, dividend, options chain, yfinance, 股价, 雅虎数据]
+    required_providers: [yahoo]
+    required_evidence_fields: [retrieval_time, currency]
+    output_contract: [ticker, units, observation period, realized volatility, Bull/Base/Bear ranges, provider limitations]

@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
@@ -84,6 +85,38 @@ class FakeMarketAnalysis:
         return [self.record]
 
 
+@dataclass
+class CoordinatedRetriever:
+    own_started: asyncio.Event
+    peer_started: asyncio.Event
+
+    async def retrieve(self, request, **kwargs) -> FilingRetrievalResult:
+        del request, kwargs
+        self.own_started.set()
+        await self.peer_started.wait()
+        return FilingRetrievalResult(
+            rewrite=QueryRewrite(
+                filing_query_en="AAPL price",
+                display_query="AAPL price",
+                current_intent=True,
+            ),
+            chunks=[],
+            ranked_chunks=[],
+        )
+
+
+@dataclass
+class CoordinatedMarketAnalysis:
+    own_started: asyncio.Event
+    peer_started: asyncio.Event
+
+    async def collect(self, **kwargs) -> list[ApprovedEvidenceRecord]:
+        del kwargs
+        self.own_started.set()
+        await self.peer_started.wait()
+        return []
+
+
 def structured_pack() -> StructuredContextPack:
     ready = ReadinessResource(state="ready", action=None)
     candidate = EvidenceCandidate(
@@ -121,6 +154,48 @@ def structured_pack() -> StructuredContextPack:
             EvidenceGap(resource="web_recency", code="WEB_RECENCY_MISSING"),
         ],
     )
+
+
+@pytest.mark.asyncio
+async def test_internal_provider_calls_start_concurrently() -> None:
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+    filing = Filing(
+        company_id=1,
+        accession_number="0000320193-25-000079",
+        form="10-K",
+        fiscal_period="FY2025",
+        filed_at=date(2025, 10, 31),
+        report_date=date(2025, 9, 27),
+        primary_document="aapl-20250927.htm",
+        source_url="https://www.sec.gov/aapl-20250927.htm",
+        retrieved_at=NOW,
+    )
+    market_started = asyncio.Event()
+    filing_started = asyncio.Event()
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        CoordinatedRetriever(filing_started, market_started),
+        FakeWebSearch(WebSearchResult(decision="not_needed")),
+        CoordinatedMarketAnalysis(market_started, filing_started),
+        now=lambda: NOW,
+    )
+
+    await asyncio.wait_for(
+        pipeline.prepare_internal(
+            company=company,
+            structured_context=structured_pack(),
+            question="Analyze AAPL liquidity",
+            context_labels=[],
+            history=[],
+            summary=None,
+            locale="en-US",
+            analysis_skills=["stock-liquidity"],
+        ),
+        timeout=1,
+    )
+
+    assert market_started.is_set()
+    assert filing_started.is_set()
 
 
 @pytest.mark.asyncio

@@ -5,10 +5,11 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.3 /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
 
-COPY pyproject.toml uv.lock ./
+COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev
-COPY alembic.ini ./
-COPY app ./app
+COPY backend/alembic.ini ./
+COPY backend/app ./app
+COPY vendor/finance-skills ./vendor/finance-skills
 
 FROM api-build AS worker-build
 RUN uv sync --frozen --no-dev --group worker

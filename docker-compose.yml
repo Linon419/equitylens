@@ -66,7 +66,8 @@ services:
 
   migrate:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: api
     command: ["alembic", "upgrade", "head"]
     env_file: .env
@@ -76,7 +77,8 @@ services:
 
   api:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: api
     env_file: .env
     environment:
@@ -99,7 +101,8 @@ services:
 
   worker:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: worker
     env_file: .env
     environment:

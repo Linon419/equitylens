@@ -5,14 +5,11 @@ from uuid import UUID
 
 if TYPE_CHECKING:
     from app.chat.artifacts import StoredWebArtifact, WebArtifactPage
-    from app.chat.intents import AgentRouteDecision, IntentRoutingRequest
     from app.chat.market_analysis_skills import MarketAnalysisSkill
-    from app.chat.prompts import AnswerPlanningRequest
     from app.chat.retrieval import ChunkCandidate, QueryRewrite, RewriteRequest
     from app.chat.schemas import (
         ApprovedEvidenceRecord,
         ContextSelection,
-        ResearchAnswerPlan,
         StructuredContextPack,
     )
     from app.chat.web_discovery import SearchDiscovery
@@ -100,22 +97,6 @@ class WebArtifactWriter(Protocol):
         ordinal: int,
         page: "WebArtifactPage",
     ) -> "StoredWebArtifact": ...
-
-
-class AnswerPlanningModel(Protocol):
-    async def plan(
-        self,
-        request: "AnswerPlanningRequest",
-    ) -> "ResearchAnswerPlan": ...
-
-
-class IntentRoutingModel(Protocol):
-    model_id: str
-
-    async def route(
-        self,
-        request: "IntentRoutingRequest",
-    ) -> "AgentRouteDecision": ...
 
 
 @dataclass(frozen=True)

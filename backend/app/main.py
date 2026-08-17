@@ -7,11 +7,13 @@ from fastapi.responses import JSONResponse
 
 from app.api.main import api_router
 from app.auth.errors import AuthError
+from app.chat.skills.registry import get_skill_registry
 from app.core.config import settings
 from app.core.errors import DomainError
 
 
 def create_app() -> FastAPI:
+    get_skill_registry()
     application = FastAPI(
         title=settings.PROJECT_NAME,
         openapi_url=f"{settings.API_V1_STR}/openapi.json",

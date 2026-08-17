@@ -45,6 +45,8 @@ def test_compose_defines_the_complete_application_stack() -> None:
     assert '"$${S3_BUCKET}" "$${S3_BUCKET}"' in init["command"]
     assert init["environment"]["S3_BUCKET"] == "${S3_BUCKET:-filings}"
     assert services["api"]["build"]["target"] == "api"
+    assert services["api"]["build"]["context"] == "."
+    assert services["api"]["build"]["dockerfile"] == "backend/Dockerfile"
     assert services["api"]["ports"] == ["${API_PORT:-8000}:8000"]
     assert services["worker"]["build"]["target"] == "worker"
     assert services["web"]["build"]["context"] == "./frontend"
@@ -86,7 +88,8 @@ def test_dockerfiles_use_pinned_runtimes_and_reproducible_installs() -> None:
 
     assert "FROM python:3.12-slim" in backend
     assert "uv sync --frozen --no-dev" in backend
-    assert "COPY alembic.ini ./" in backend
+    assert "COPY backend/alembic.ini ./" in backend
+    assert "COPY vendor/finance-skills ./vendor/finance-skills" in backend
     assert 'CMD ["uvicorn", "app.app:app"' in backend
     assert (
         'CMD ["rq", "worker", "--with-scheduler", "--url", '
@@ -120,7 +123,7 @@ def test_worker_image_packages_the_graph_runtime_and_s3_client() -> None:
         dependency.startswith("boto3")
         for dependency in pyproject["project"]["dependencies"]
     )
-    assert "COPY app ./app" in dockerfile
+    assert "COPY backend/app ./app" in dockerfile
     assert "SupplyChainGraphPipeline" in tasks
     assert "run_supply_chain_graph" in tasks
     worker_dependencies = pyproject["dependency-groups"]["worker"]

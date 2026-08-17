@@ -9,9 +9,9 @@ from uuid import UUID
 from loguru import logger
 
 from app.chat.contracts import MarketAnalysisProvider
-from app.chat.graph import PreparedAnswerEvidence
 from app.chat.intents import RetrievalStrategy
 from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.orchestrator import PreparedAnswerEvidence
 from app.chat.retrieval import HybridFilingRetriever, RewriteRequest
 from app.chat.schemas import (
     AnswerEvidencePack,
@@ -19,6 +19,7 @@ from app.chat.schemas import (
     EvidenceCandidate,
     StructuredContextPack,
 )
+from app.chat.skills.executor import DeterministicSkillExecutor
 from app.chat.structured_repository import SqlStructuredContextRepository
 from app.chat.web_search import (
     BoundedWebSearchService,
@@ -94,6 +95,7 @@ class InternalEvidence:
     records: list[ApprovedEvidenceRecord]
     evidence_gaps: list[str]
     coverage: str
+    analysis_skills: tuple[MarketAnalysisSkill, ...] = ()
 
 
 class CompanyResearchEvidencePipeline:
@@ -106,6 +108,7 @@ class CompanyResearchEvidencePipeline:
         *,
         now: Callable[[], datetime] | None = None,
         section_read_limit: int = 4,
+        skill_executor: DeterministicSkillExecutor | None = None,
     ) -> None:
         if section_read_limit <= 0:
             raise ValueError("section_read_limit must be positive")
@@ -115,6 +118,7 @@ class CompanyResearchEvidencePipeline:
         self._market_analysis = market_analysis
         self._now = now or (lambda: datetime.now(UTC))
         self._section_read_limit = section_read_limit
+        self._skill_executor = skill_executor or DeterministicSkillExecutor()
 
     async def prepare_internal(
         self,
@@ -204,7 +208,13 @@ class CompanyResearchEvidencePipeline:
         coverage = "complete" if records and not gaps else "partial"
         if not records:
             coverage = "insufficient"
-        return InternalEvidence(company, records, gaps, coverage)
+        return InternalEvidence(
+            company,
+            records,
+            gaps,
+            coverage,
+            tuple(selected_skills),
+        )
 
     async def _retrieve_filing(
         self,
@@ -294,7 +304,11 @@ class CompanyResearchEvidencePipeline:
             evidence_gaps=list(dict.fromkeys(gaps)),
             web_search_used=bool(result.selected_pages),
         )
-        return PreparedAnswerEvidence(pack, result.traces)
+        executions = self._skill_executor.evaluate(
+            internal.analysis_skills,
+            pack,
+        )
+        return PreparedAnswerEvidence(pack, result.traces, executions)
 
 
 class DeterministicConversationSummarizer:

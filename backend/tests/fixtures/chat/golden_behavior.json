@@ -1,0 +1,15 @@
+[
+  {"locale":"en-US","question":"Hi","mode":"conversation","skills":[]},
+  {"locale":"zh-CN","question":"你好","mode":"conversation","skills":[]},
+  {"locale":"en-US","question":"Give me an overview of Apple","mode":"research","skills":[]},
+  {"locale":"zh-CN","question":"苹果公司的业务概览","mode":"research","skills":[]},
+  {"locale":"en-US","question":"What did the 10-K say about revenue?","mode":"research","skills":[]},
+  {"locale":"zh-CN","question":"用完整内部证据分析收入变化","mode":"research","skills":[]},
+  {"locale":"en-US","question":"What is the current share price?","mode":"research","skills":["yfinance-data"]},
+  {"locale":"zh-CN","question":"给苹果做 DCF 估值","mode":"research","skills":["company-valuation"]},
+  {"locale":"en-US","question":"Prepare an earnings preview","mode":"research","skills":["earnings-preview"]},
+  {"locale":"zh-CN","question":"分析这只股票的流动性和买卖价差","mode":"research","skills":["stock-liquidity"]},
+  {"locale":"en-US","question":"Show the payoff for a call spread","mode":"research","skills":["options-payoff"]},
+  {"locale":"zh-CN","question":"用 SEPA 分析趋势模板","mode":"research","skills":["sepa-strategy"]},
+  {"locale":"zh-CN","question":"预估一下下周的股价会是多少","mode":"research","skills":["yfinance-data","sepa-strategy"]}
+]
