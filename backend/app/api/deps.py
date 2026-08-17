@@ -28,8 +28,11 @@ from app.chat.fallbacks import DeterministicCompanyRouter
 from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
 from app.chat.openai_agent import (
     ChatCompletionsPlanningModel,
+    ChatCompletionsRoutingModel,
     CitationBoundAnswerAgent,
+    ModelDirectedIntentRouter,
     OpenAIResponsesPlanningModel,
+    OpenAIResponsesRoutingModel,
 )
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
 from app.chat.repository import ConversationRepository
@@ -865,12 +868,35 @@ ChatAnswerAgentDep = Annotated[
 ]
 
 
-def get_chat_intent_router() -> DeterministicCompanyRouter:
+def get_chat_intent_router(
+    client: AsyncOpenAI | None = Depends(get_chat_openai_client),  # noqa: B008
+) -> DeterministicCompanyRouter | ModelDirectedIntentRouter:
+    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
+        return ModelDirectedIntentRouter(
+            ChatCompletionsRoutingModel(
+                create_fast_chat_model(
+                    model=settings.CHAT_MODEL,
+                    temperature=0,
+                    timeout=15,
+                    max_tokens=1_000,
+                    max_retries=1,
+                ),
+                model_id=settings.CHAT_MODEL,
+                structured_output_method=(settings.LLM_STRUCTURED_OUTPUT_METHOD.value),
+            )
+        )
+    if client is not None:
+        return ModelDirectedIntentRouter(
+            OpenAIResponsesRoutingModel(
+                client,
+                model_id=settings.CHAT_MODEL,
+            )
+        )
     return DeterministicCompanyRouter()
 
 
 ChatIntentRouterDep = Annotated[
-    DeterministicCompanyRouter,
+    DeterministicCompanyRouter | ModelDirectedIntentRouter,
     Depends(get_chat_intent_router),
 ]
 

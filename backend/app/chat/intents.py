@@ -36,6 +36,10 @@ For research, select zero to three analysis_skills from the catalog below. Selec
 only workflows materially requested by the user. Broad business, supply-chain,
 filing, and risk questions usually need an empty list. Conversation and
 clarification always use an empty list.
+Short-horizon share-price scenarios require yfinance-data for current and recent
+market observations plus sepa-strategy for trend and range context. Treat the
+result as a Bull/Base/Bear scenario with explicit uncertainty, not a guaranteed
+price prediction.
 For research, also choose retrieval_strategy — how the filing should be read:
 - targeted_search: specific facts, figures, dates, or named items. Ranked
   passage search over the filing index. This is the default.

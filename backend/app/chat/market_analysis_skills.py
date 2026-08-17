@@ -43,7 +43,10 @@ _SKILL_SUMMARIES = {
     "sepa-strategy": "Minervini SEPA trend, pattern, entry and risk sizing",
     "stock-correlation": "return correlation, beta, regimes and pair stability",
     "stock-liquidity": "spread, volume, turnover, Amihud and market impact",
-    "yfinance-data": "quotes, history, statements, actions, options and ownership",
+    "yfinance-data": (
+        "quotes, recent history, statements, actions, options, ownership and "
+        "price scenarios"
+    ),
 }
 
 _SKILL_PLAYBOOKS: dict[MarketAnalysisSkill, str] = {
@@ -119,7 +122,10 @@ state ticker, units, currency, observation period and retrieval time. Prefer adj
 prices
 for return calculations and reported statement periods for fundamentals. Treat missing
 fields as unavailable, preserve the provider's period labels, and cross-check material
-investment decisions with SEC filings or company investor-relations sources.""",
+investment decisions with SEC filings or company investor-relations sources. For a
+short-horizon price question, use the current quote, recent adjusted-price returns,
+realized volatility and evidenced trend levels to produce Bull/Base/Bear ranges. State
+the assumptions and confidence level for every range.""",
 }
 
 _INFERENCE_TRIGGERS: tuple[tuple[MarketAnalysisSkill, tuple[str, ...]], ...] = (
@@ -143,6 +149,39 @@ _INFERENCE_TRIGGERS: tuple[tuple[MarketAnalysisSkill, tuple[str, ...]], ...] = (
     ("stock-correlation", ("correlation", "pair trading", "相关性", "对冲标的")),
     ("stock-liquidity", ("liquidity", "bid-ask", "amihud", "流动性", "买卖价差")),
     ("yfinance-data", ("yfinance", "dividend history", "options chain", "雅虎数据")),
+)
+
+_PRICE_MARKERS = (
+    "股价",
+    "股票价格",
+    "share price",
+    "share-price",
+    "stock price",
+    "stock-price",
+)
+_SHORT_HORIZON_MARKERS = (
+    "明天",
+    "下周",
+    "未来一周",
+    "未来几天",
+    "短期",
+    "tomorrow",
+    "next week",
+    "coming week",
+    "short term",
+    "short-term",
+)
+_PRICE_SCENARIO_MARKERS = (
+    "预估",
+    "预测",
+    "走势",
+    "会是多少",
+    "区间",
+    "forecast",
+    "predict",
+    "outlook",
+    "range",
+    "where could",
 )
 
 
@@ -174,4 +213,25 @@ def infer_market_analysis_skills(question: str) -> list[MarketAnalysisSkill]:
         for skill, triggers in _INFERENCE_TRIGGERS
         if any(trigger in normalized for trigger in triggers)
     ]
-    return selected[:3]
+    return ensure_market_analysis_skills(question, selected)
+
+
+def ensure_market_analysis_skills(
+    question: str,
+    selected: list[MarketAnalysisSkill],
+) -> list[MarketAnalysisSkill]:
+    """Apply evidence requirements that remain mandatory across router paths."""
+    required: list[MarketAnalysisSkill] = []
+    if requires_short_horizon_price_scenario(question):
+        required = ["yfinance-data", "sepa-strategy"]
+    return list(dict.fromkeys([*required, *selected]))[:3]
+
+
+def requires_short_horizon_price_scenario(question: str) -> bool:
+    normalized = question.casefold()
+    price_question = any(marker in normalized for marker in _PRICE_MARKERS)
+    scenario_question = any(
+        marker in normalized
+        for marker in (*_SHORT_HORIZON_MARKERS, *_PRICE_SCENARIO_MARKERS)
+    )
+    return price_question and scenario_question

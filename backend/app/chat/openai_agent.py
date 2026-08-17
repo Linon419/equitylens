@@ -11,12 +11,19 @@ from app.chat.answer_recovery import (
 )
 from app.chat.contracts import AnswerPlanningModel, IntentRoutingModel
 from app.chat.fallbacks import (
+    DeterministicCompanyRouter,
     fast_company_overview_route,
     fast_conversation_route,
     routing_fallback,
 )
 from app.chat.intents import AgentRouteDecision, IntentRoutingRequest
-from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.market_analysis_skills import (
+    MarketAnalysisSkill,
+    ensure_market_analysis_skills,
+    infer_market_analysis_skills,
+    requires_short_horizon_price_scenario,
+)
+from app.chat.price_scenarios import ensure_price_scenario_answer
 from app.chat.prompts import AnswerPlanningRequest
 from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
 
@@ -227,6 +234,15 @@ class ModelDirectedIntentRouter:
         )
         if overview_route is not None:
             return overview_route
+        if infer_market_analysis_skills(question):
+            return await DeterministicCompanyRouter().route(
+                question=question,
+                company_name=company_name,
+                symbol=symbol,
+                locale=locale,
+                history=history,
+                summary=summary,
+            )
         request = IntentRoutingRequest(
             question=question,
             company_name=company_name,
@@ -239,7 +255,24 @@ class ModelDirectedIntentRouter:
             async with asyncio.timeout(self._overall_timeout):
                 for _ in range(2):
                     try:
-                        return await self._model.route(request)
+                        decision = await self._model.route(request)
+                        if decision.interaction_mode != "research":
+                            return decision
+                        skills = ensure_market_analysis_skills(
+                            " ".join(
+                                filter(
+                                    None,
+                                    [question, decision.resolved_question],
+                                )
+                            ),
+                            decision.analysis_skills,
+                        )
+                        return AgentRouteDecision.model_validate(
+                            {
+                                **decision.model_dump(),
+                                "analysis_skills": skills,
+                            }
+                        )
                     except Exception:
                         continue
         except TimeoutError:
@@ -307,7 +340,14 @@ class CitationBoundAnswerAgent:
         )
         try:
             output = await self._model.plan(request)
-            return ResearchAnswerPlan.model_validate(output)
+            plan = ResearchAnswerPlan.model_validate(output)
+            if requires_short_horizon_price_scenario(question):
+                return ensure_price_scenario_answer(
+                    plan,
+                    evidence,
+                    locale=locale,
+                )
+            return plan
         except (AnswerModelOutputError, ValidationError):
             logger.warning(
                 "Chat answer schema failed for model {}",

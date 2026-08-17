@@ -81,8 +81,8 @@ export function AnswerSections({
                   ) : null}
                 </dl>
                 <blockquote>
-                  <span>{copy.excerpt}</span>
-                  {readableExcerpt(citation, copy.structuredMarketExcerpt)}
+                  <span className="chat-citation-excerpt__label">{copy.excerpt}</span>
+                  <CitationExcerpt citation={citation} copy={copy} />
                 </blockquote>
               </li>
             ))}
@@ -132,19 +132,33 @@ function date(value: string): string {
   return value.slice(0, 10);
 }
 
-function readableExcerpt(
-  citation: ChatCitation,
-  structuredMarketExcerpt: string,
-): string {
+function CitationExcerpt({
+  citation,
+  copy,
+}: {
+  citation: ChatCitation;
+  copy: CompanyChatCopy;
+}) {
   const excerpt = citation.excerpt.trim();
   if (citation.source_kind === "financial" && /^[{[]/.test(excerpt)) {
-    return structuredMarketExcerpt;
+    return <p>{copy.structuredMarketExcerpt}</p>;
   }
-  if (excerpt.length <= 420) return excerpt;
-  const clipped = excerpt.slice(0, 420);
+  if (excerpt.length <= 240) return <p>{excerpt}</p>;
+
+  const clipped = excerpt.slice(0, 240);
   const lastSpace = clipped.lastIndexOf(" ");
-  const end = lastSpace >= 320 ? lastSpace : clipped.length;
-  return `${clipped.slice(0, end).trimEnd()}…`;
+  const end = lastSpace >= 180 ? lastSpace : clipped.length;
+  const preview = `${clipped.slice(0, end).trimEnd()}…`;
+  return (
+    <details className="chat-citation-excerpt">
+      <summary>
+        <span className="chat-citation-excerpt__preview">{preview}</span>
+        <span className="chat-citation-excerpt__show">{copy.showFullExcerpt}</span>
+        <span className="chat-citation-excerpt__hide">{copy.hideFullExcerpt}</span>
+      </summary>
+      <p>{excerpt}</p>
+    </details>
+  );
 }
 
 function friendlyAnchor(

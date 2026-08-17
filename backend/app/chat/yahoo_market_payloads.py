@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -6,6 +7,8 @@ from app.chat.yahoo_market_data import (
     BALANCE_ROWS,
     CASH_FLOW_ROWS,
     INCOME_ROWS,
+    close_returns,
+    column,
     history,
     history_rows,
     json_safe,
@@ -139,10 +142,57 @@ def _saas_payload(quote: dict[str, Any]) -> dict[str, Any]:
 
 
 def _general_yahoo_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]:
+    recent_history = history(ticker, period="3mo")
     return {
         "quote": quote,
+        "recent_price_history": history_rows(recent_history, limit=70),
+        "short_horizon_scenario": _short_horizon_scenario(recent_history, quote),
         "annual_income": statement(read(ticker, "income_stmt"), INCOME_ROWS),
         "annual_cash_flow": statement(read(ticker, "cashflow"), CASH_FLOW_ROWS),
         "annual_balance_sheet": statement(read(ticker, "balance_sheet"), BALANCE_ROWS),
         "actions": table(read(ticker, "actions"), limit=12),
+    }
+
+
+def _short_horizon_scenario(frame: Any, quote: dict[str, Any]) -> dict[str, Any]:
+    returns = close_returns(frame)
+    closes = column(frame, "Close")
+    if returns is None or len(returns) < 10 or closes is None or closes.empty:
+        return {}
+    observations = returns.tail(20)
+    daily_volatility = float(observations.std())
+    if not math.isfinite(daily_volatility) or daily_volatility <= 0:
+        return {}
+    current_price = float(quote.get("currentPrice") or closes.iloc[-1])
+    daily_drift = float(observations.mean())
+    daily_drift = max(-daily_volatility, min(daily_volatility, daily_drift))
+    horizon_sessions = 5
+    weekly_sigma = daily_volatility * math.sqrt(horizon_sessions)
+    base_midpoint = current_price * (1 + daily_drift * horizon_sessions)
+    sigma_amount = current_price * weekly_sigma
+
+    def price(value: float) -> float:
+        return round(max(0.01, value), 2)
+
+    return {
+        "horizon_sessions": horizon_sessions,
+        "lookback_sessions": len(observations),
+        "method": "20-session mean daily return and realized volatility",
+        "current_price": price(current_price),
+        "daily_mean_return_percent": round(daily_drift * 100, 4),
+        "daily_realized_volatility_percent": round(daily_volatility * 100, 4),
+        "five_session_sigma_percent": round(weekly_sigma * 100, 4),
+        "bull_range": [
+            price(base_midpoint + 0.25 * sigma_amount),
+            price(base_midpoint + sigma_amount),
+        ],
+        "base_range": [
+            price(base_midpoint - 0.25 * sigma_amount),
+            price(base_midpoint + 0.25 * sigma_amount),
+        ],
+        "bear_range": [
+            price(base_midpoint - sigma_amount),
+            price(base_midpoint - 0.25 * sigma_amount),
+        ],
+        "confidence": "low",
     }

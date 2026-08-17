@@ -41,9 +41,7 @@ def test_playbook_contains_only_selected_market_analysis_skills() -> None:
 
 
 def test_upstream_manifest_matches_runtime_provenance() -> None:
-    manifest = json.loads(
-        (VENDOR_ROOT / "manifest.json").read_text(encoding="utf-8")
-    )
+    manifest = json.loads((VENDOR_ROOT / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest["repository"] == FINANCE_SKILLS_UPSTREAM_REPOSITORY
     assert manifest["upstream_commit"] == FINANCE_SKILLS_UPSTREAM_COMMIT
@@ -58,8 +56,7 @@ def test_vendored_snapshot_contains_every_selected_skill() -> None:
     skills_root = VENDOR_ROOT / "plugins" / "market-analysis" / "skills"
 
     assert all(
-        (skills_root / skill / "SKILL.md").is_file()
-        for skill in MARKET_ANALYSIS_SKILLS
+        (skills_root / skill / "SKILL.md").is_file() for skill in MARKET_ANALYSIS_SKILLS
     )
 
 
@@ -69,3 +66,10 @@ def test_etf_playbook_includes_upstream_v10_safety_rules() -> None:
     assert "holding returns" in prompt
     assert "dealer-positioning sign convention" in prompt
     assert "upper-bound heuristics" in prompt
+
+
+def test_yfinance_playbook_requires_short_horizon_scenarios() -> None:
+    prompt = market_analysis_playbook(["yfinance-data"])
+
+    assert "Bull/Base/Bear ranges" in prompt
+    assert "realized volatility" in prompt

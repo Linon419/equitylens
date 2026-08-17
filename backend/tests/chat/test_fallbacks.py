@@ -47,3 +47,22 @@ async def test_company_router_keeps_exact_greeting_fast_path() -> None:
 
     assert result.interaction_mode == "conversation"
     assert result.response is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    ["预估一下下周的股价会是多少。", "Where could the share price be next week?"],
+)
+async def test_company_router_adds_market_skills_for_short_term_price_scenarios(
+    question: str,
+) -> None:
+    result = await DeterministicCompanyRouter().route(
+        question=question,
+        company_name="Lumentum Holdings Inc.",
+        symbol="LITE",
+        locale="zh-CN",
+        history=[],
+    )
+
+    assert result.analysis_skills == ["yfinance-data", "sepa-strategy"]

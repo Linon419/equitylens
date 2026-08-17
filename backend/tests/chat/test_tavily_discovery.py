@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 
 import httpx
@@ -135,9 +136,7 @@ async def test_tavily_searches_when_the_outer_router_requests_web_evidence() -> 
         requests.append(request)
         return httpx.Response(200, json={"results": []}, request=request)
 
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(handler)
-    ) as client:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         discovery = await TavilyWebSearchProvider(
             planner,
             client,
@@ -198,6 +197,36 @@ async def test_tavily_supports_free_keyless_search() -> None:
 
 
 @pytest.mark.asyncio
+async def test_tavily_translates_chinese_questions_into_english_queries() -> None:
+    planner = FakePlanner({"should_search": True, "reason": "needed", "queries": []})
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"results": []}, request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await TavilyWebSearchProvider(
+            planner,
+            client,
+            api_key="tvly-test",
+            model_id="deepseek-research",
+        ).search(
+            question="这家公司的营收、利润和产业链风险怎么样？",
+            company_name="Apple Inc.",
+            symbol="AAPL",
+            internal_coverage="partial",
+            locale="zh-CN",
+        )
+
+    query = json.loads(requests[0].read())["query"]
+    assert "revenue" in query
+    assert "profit" in query
+    assert "supply chain" in query
+    assert re.search(r"[\u3400-\u9fff]", query) is None
+
+
+@pytest.mark.asyncio
 async def test_tavily_rejects_an_empty_deterministic_query() -> None:
     planner = FakePlanner(
         {
@@ -235,6 +264,7 @@ async def test_tavily_keeps_a_failed_search_call_empty() -> None:
             "queries": ["SNDK first", "SNDK failing", "SNDK third"],
         }
     )
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, request=request)
 

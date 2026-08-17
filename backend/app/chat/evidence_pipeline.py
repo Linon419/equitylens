@@ -51,6 +51,14 @@ _CURRENT_WEB_MARKERS = (
     "最新",
     "近期",
     "今天",
+    "tomorrow",
+    "next week",
+    "coming week",
+    "short term",
+    "明天",
+    "下周",
+    "未来一周",
+    "短期",
 )
 _EXTERNAL_WEB_MARKERS = (
     "supplier",
@@ -72,6 +80,11 @@ _EXTERNAL_WEB_MARKERS = (
     "产业链",
     "上游",
     "下游",
+    "price target",
+    "forecast",
+    "预测",
+    "预估",
+    "走势",
 )
 
 
@@ -142,9 +155,14 @@ class CompanyResearchEvidencePipeline:
         if filing is not None and self._repository.filing_is_indexed(filing.id):
             filing_task = asyncio.create_task(
                 self._retrieve_filing(
-                    company=company, filing=filing, question=question,
-                    context_labels=context_labels, history=history, summary=summary,
-                    locale=locale, retrieval_strategy=retrieval_strategy,
+                    company=company,
+                    filing=filing,
+                    question=question,
+                    context_labels=context_labels,
+                    history=history,
+                    summary=summary,
+                    locale=locale,
+                    retrieval_strategy=retrieval_strategy,
                 )
             )
         if market_task is not None:
@@ -217,7 +235,7 @@ class CompanyResearchEvidencePipeline:
                 filing_id=filing.id,
             )
             records.extend(
-                _filing_record(company, filing, chunk, self._now())
+                _filing_record(company, filing, chunk, question, self._now())
                 for chunk in retrieval.chunks
             )
         if retrieval_strategy in ("section_read", "hybrid"):
@@ -227,7 +245,7 @@ class CompanyResearchEvidencePipeline:
                 limit=self._section_read_limit,
             )
             records.extend(
-                _section_record(company, filing, section, self._now())
+                _section_record(company, filing, section, question, self._now())
                 for section in sections
             )
             if not sections:
@@ -298,8 +316,14 @@ class DeterministicConversationSummarizer:
         return summary[-self._max_chars :].lstrip()
 
 
-def _filing_record(company, filing: Filing, chunk, retrieved_at: datetime):
-    excerpt = chunk.text.strip()[:1_000]
+def _filing_record(
+    company,
+    filing: Filing,
+    chunk,
+    question: str,
+    retrieved_at: datetime,
+):
+    excerpt = _relevant_excerpt(chunk.text, question, limit=600)
     candidate = EvidenceCandidate(
         evidence_id=f"filing:{chunk.id}",
         source_kind="filing",
@@ -339,7 +363,13 @@ def _web_search_needed(internal: InternalEvidence, question: str) -> bool:
     )
 
 
-def _section_record(company, filing: Filing, section, retrieved_at: datetime):
+def _section_record(
+    company,
+    filing: Filing,
+    section,
+    question: str,
+    retrieved_at: datetime,
+):
     """Whole-section evidence for the agent's ``section_read`` strategy.
 
     The excerpt stays bounded for prompt budget while ``source_text`` keeps the
@@ -353,7 +383,7 @@ def _section_record(company, filing: Filing, section, retrieved_at: datetime):
         title=f"{company.symbol} {filing.form} · {section.heading}",
         source_url=filing.source_url,
         source_anchor=section.source_anchor,
-        excerpt=text[:1_000],
+        excerpt=_relevant_excerpt(text, question, limit=600),
         published_at=datetime.combine(filing.filed_at, time.min, tzinfo=UTC),
         retrieved_at=retrieved_at,
         source_tier="primary",
@@ -407,13 +437,52 @@ def _web_record(page: SelectedWebPage, question: str) -> ApprovedEvidenceRecord:
 
 def _relevant_excerpt(body: str, question: str, *, limit: int) -> str:
     normalized = " ".join(body.split())
-    terms = [
-        term.casefold() for term in re.findall(r"[A-Za-z][A-Za-z0-9.-]{3,}", question)
-    ]
+    if len(normalized) <= limit:
+        return normalized
+
+    english_terms = {
+        term.casefold()
+        for term in re.findall(r"[A-Za-z][A-Za-z0-9.-]{2,}", question)
+        if term.casefold() not in _EXCERPT_STOPWORDS
+    }
+    chinese_terms = {
+        phrase[start : start + size]
+        for phrase in re.findall(r"[\u4e00-\u9fff]{2,}", question)
+        for size in range(min(6, len(phrase)), 1, -1)
+        for start in range(len(phrase) - size + 1)
+    }
+    terms = english_terms | chinese_terms
     lower = normalized.casefold()
-    starts = [lower.find(term) for term in terms if lower.find(term) >= 0]
-    start = max(0, min(starts, default=0) - 120)
-    return normalized[start : start + limit]
+    matches = [(len(term), lower.find(term)) for term in terms if lower.find(term) >= 0]
+    anchor = max(matches, default=(0, 0), key=lambda match: (match[0], -match[1]))[1]
+    start = max(0, anchor - min(80, limit // 4))
+    if start:
+        next_space = normalized.find(" ", start, min(len(normalized), start + 40))
+        if next_space >= 0:
+            start = next_space + 1
+    end = min(len(normalized), start + limit)
+    if end < len(normalized):
+        last_space = normalized.rfind(" ", max(start, end - 40), end)
+        if last_space > start:
+            end = last_space
+    return normalized[start:end].strip()
+
+
+_EXCERPT_STOPWORDS = {
+    "about",
+    "came",
+    "from",
+    "how",
+    "much",
+    "that",
+    "the",
+    "this",
+    "what",
+    "when",
+    "where",
+    "which",
+    "with",
+}
 
 
 def _official_hosts(records: list[ApprovedEvidenceRecord]) -> tuple[str, ...]:

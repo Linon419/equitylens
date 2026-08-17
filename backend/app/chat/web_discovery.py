@@ -94,8 +94,7 @@ class SourceClassifier:
         ):
             return "primary"
         if any(
-            _host_matches(host, allowed)
-            for allowed in self._trusted_secondary_hosts
+            _host_matches(host, allowed) for allowed in self._trusted_secondary_hosts
         ):
             return "trusted_secondary"
         return None
@@ -160,7 +159,9 @@ def _provider_prompt(**values: Any) -> str:
     return (
         "Decide whether current external evidence is needed for this company "
         "research question. Use web search only when current, missing, or broader "
-        "evidence is material. Prefer regulators, company investor relations, "
+        "evidence is material. Translate non-English questions internally. "
+        "Every web search query must be concise English. Prefer regulators, "
+        "company investor relations, "
         "exchanges, and trusted publications. "
         f"Use at most {values['max_queries']} concise queries.\n"
         f"Company: {values['company_name']} ({values['symbol']})\n"

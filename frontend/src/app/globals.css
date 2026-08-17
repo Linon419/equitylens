@@ -3282,11 +3282,53 @@ a {
   padding-left: 0.65rem;
 }
 
-.chat-citations blockquote span {
+.chat-citations blockquote > .chat-citation-excerpt__label {
   color: #205e9e;
   display: block;
   font: 650 0.66rem var(--font-mono), monospace;
   text-transform: uppercase;
+}
+
+.chat-citations blockquote p {
+  margin: 0.35rem 0 0;
+}
+
+.chat-citation-excerpt {
+  margin-top: 0.35rem;
+}
+
+.chat-citation-excerpt > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.chat-citation-excerpt > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-citation-excerpt__preview {
+  display: block;
+}
+
+.chat-citation-excerpt__show,
+.chat-citation-excerpt__hide {
+  color: var(--ledger-deep);
+  display: inline-block;
+  font: 650 0.7rem/1.4 var(--font-mono), monospace;
+  margin-top: 0.35rem;
+}
+
+.chat-citation-excerpt__hide {
+  display: none;
+}
+
+.chat-citation-excerpt[open] .chat-citation-excerpt__preview,
+.chat-citation-excerpt[open] .chat-citation-excerpt__show {
+  display: none;
+}
+
+.chat-citation-excerpt[open] .chat-citation-excerpt__hide {
+  display: inline-block;
 }
 
 .chat-message--failed {

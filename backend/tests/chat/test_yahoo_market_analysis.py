@@ -131,6 +131,23 @@ async def test_yahoo_valuation_excerpt_surfaces_key_metrics_without_raw_json() -
 
 
 @pytest.mark.asyncio
+async def test_yahoo_general_payload_includes_recent_price_history() -> None:
+    provider = YahooMarketAnalysisProvider(FakeTicker, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+
+    records = await provider.collect(
+        company=company,
+        question="Where could AAPL's share price be next week?",
+        skills=["yfinance-data"],
+    )
+
+    assert '"recent_price_history"' in records[0].source_text
+    assert '"Close"' in records[0].source_text
+    assert '"short_horizon_scenario"' in records[0].source_text
+    assert '"bull_range"' in records[0].source_text
+
+
+@pytest.mark.asyncio
 async def test_yahoo_provider_computes_pair_correlation_from_question_tickers() -> None:
     provider = YahooMarketAnalysisProvider(FakeTicker, now=lambda: NOW)
     company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")

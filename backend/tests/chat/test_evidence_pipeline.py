@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
@@ -295,9 +295,7 @@ async def test_pipeline_degrades_when_filing_retrieval_is_unavailable() -> None:
     )
 
     assert internal.coverage == "partial"
-    assert [record.candidate.source_kind for record in internal.records] == [
-        "graph"
-    ]
+    assert [record.candidate.source_kind for record in internal.records] == ["graph"]
     assert internal.evidence_gaps == ["FILING_RETRIEVAL_UNAVAILABLE"]
 
 
@@ -332,6 +330,42 @@ async def test_pipeline_skips_web_for_filing_supported_business_question() -> No
     )
 
     assert web.calls == []
+    assert prepared.evidence.web_search_used is False
+
+
+@pytest.mark.asyncio
+async def test_pipeline_searches_web_for_next_week_price_scenario() -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    web = FakeWebSearch(WebSearchResult(decision="not_needed"))
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FakeRetriever(chunk),
+        web,
+        now=lambda: NOW,
+    )
+    question = "预估一下下周的股价会是多少。"
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question=question,
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="zh-CN",
+        analysis_skills=["yfinance-data", "sepa-strategy"],
+    )
+
+    prepared = await pipeline.add_web(
+        internal=internal,
+        company=company,
+        question=question,
+        locale="zh-CN",
+        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+        conversation_id=uuid4(),
+        assistant_message_id=uuid4(),
+    )
+
+    assert len(web.calls) == 1
     assert prepared.evidence.web_search_used is False
 
 
@@ -468,6 +502,67 @@ async def test_targeted_search_is_the_default_and_skips_section_reads() -> None:
         record.candidate.evidence_id.startswith("filing-section:")
         for record in internal.records
     )
+
+
+@pytest.mark.asyncio
+async def test_filing_excerpt_centers_on_question_terms_and_stays_bounded() -> None:
+    company, filing, chunk, section = retrieval_fixtures()
+    chunk = replace(
+        chunk,
+        text=(
+            "Geographic revenue table "
+            + "261.9 19.3 246.7 14.0 South Korea 32.4 2.0 75.2 5.5 " * 8
+            + "Asia-Pacific represented 60.9% of total net revenue for the period. "
+            + "Additional filing commentary followed the table. " * 8
+        ),
+    )
+    repository = SectionAwareRepository(filing=filing, sections=[section])
+    pipeline = build_pipeline(repository, FakeRetriever(chunk))
+
+    internal = await run_internal(
+        pipeline,
+        company,
+        strategy="targeted_search",
+        question="How much total net revenue came from Asia-Pacific?",
+    )
+
+    excerpt = next(
+        record.candidate.excerpt
+        for record in internal.records
+        if record.candidate.evidence_id.startswith("filing:")
+    )
+    assert "Asia-Pacific represented 60.9%" in excerpt
+    assert len(excerpt) <= 600
+
+
+@pytest.mark.asyncio
+async def test_filing_excerpt_matches_chinese_question_terms() -> None:
+    company, filing, chunk, section = retrieval_fixtures()
+    chunk = replace(
+        chunk,
+        text=(
+            "其他地区数据与历史期间比较。" * 80
+            + "亚太地区占本期总营收的百分之六十点九。"
+            + "管理层随后讨论了地区需求变化。" * 30
+        ),
+    )
+    repository = SectionAwareRepository(filing=filing, sections=[section])
+    pipeline = build_pipeline(repository, FakeRetriever(chunk))
+
+    internal = await run_internal(
+        pipeline,
+        company,
+        strategy="targeted_search",
+        question="亚太地区营收占比是多少？",
+    )
+
+    excerpt = next(
+        record.candidate.excerpt
+        for record in internal.records
+        if record.candidate.evidence_id.startswith("filing:")
+    )
+    assert "亚太地区占本期总营收" in excerpt
+    assert len(excerpt) <= 600
 
 
 @pytest.mark.asyncio

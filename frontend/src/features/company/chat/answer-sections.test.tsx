@@ -30,11 +30,12 @@ describe("AnswerSections", () => {
     expect(screen.queryByText(rawJson)).not.toBeInTheDocument();
   });
 
-  it("bounds long human-readable excerpts", async () => {
+  it("previews long excerpts and expands the available source text", async () => {
     const user = userEvent.setup();
+    const longExcerpt = `Market evidence ${"value ".repeat(100)}`;
     render(
       <AnswerSections
-        citations={[citation(`Market evidence ${"value ".repeat(100)}`)]}
+        citations={[citation(longExcerpt)]}
         copy={companyPageCopy.en.chat}
         sections={{
           direct_conclusion: "Valuation conclusion",
@@ -46,9 +47,15 @@ describe("AnswerSections", () => {
     );
 
     await user.click(screen.getByText(companyPageCopy.en.chat.sources));
-    const excerpt = screen.getByText(companyPageCopy.en.chat.excerpt).parentElement;
-    expect(excerpt?.textContent?.endsWith("…")).toBe(true);
-    expect(excerpt?.textContent?.length).toBeLessThan(460);
+    const disclosure = screen.getByText(companyPageCopy.en.chat.showFullExcerpt)
+      .closest("details");
+    expect(disclosure).not.toHaveAttribute("open");
+    expect(disclosure?.querySelector("summary")?.textContent?.length).toBeLessThan(300);
+
+    await user.click(screen.getByText(companyPageCopy.en.chat.showFullExcerpt));
+    expect(disclosure).toHaveAttribute("open");
+    expect(disclosure?.querySelector("p")?.textContent).toBe(longExcerpt.trim());
+    expect(screen.getByText(companyPageCopy.en.chat.hideFullExcerpt)).toBeInTheDocument();
   });
 });
 

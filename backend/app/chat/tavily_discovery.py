@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from typing import Any
 
 import httpx
@@ -178,17 +179,61 @@ def _planning_prompt(max_queries: int) -> str:
         "for current facts, partial or insufficient internal coverage, industry "
         "context, competitors, customers, suppliers, and material developments. "
         "Skip search when complete internal evidence directly answers the question. "
-        "When searching, produce concise English queries that include the company "
+        "Translate any non-English question before searching. "
+        "Every query must be concise English and include the company "
         "name or ticker and prefer regulators, investor relations, exchanges, and "
         f"trusted financial publications. Return at most {max_queries} queries."
     )
 
 
 def _deterministic_query(company_name: str, symbol: str, question: str) -> str:
-    values = normalize_queries([f"{company_name} {symbol} {question}"], limit=1)
+    if not company_name.strip() or not symbol.strip() or not question.strip():
+        raise ValueError("web search query is required")
+    values = normalize_queries(
+        [f"{company_name} {symbol} {_english_search_terms(question)}"],
+        limit=1,
+    )
     if not values:
         raise ValueError("web search query is required")
     return values[0]
+
+
+_CHINESE_SEARCH_TERMS = (
+    ("供应商", "suppliers"),
+    ("产业链", "supply chain"),
+    ("市场份额", "market share"),
+    ("商业模式", "business model"),
+    ("现金流", "cash flow"),
+    ("财报", "annual report filing"),
+    ("市盈率", "P/E"),
+    ("竞争", "competition competitors"),
+    ("监管", "regulation"),
+    ("新闻", "news"),
+    ("营收", "revenue"),
+    ("收入", "revenue"),
+    ("利润", "profit"),
+    ("盈利", "profit earnings"),
+    ("估值", "valuation"),
+    ("股价", "share price"),
+    ("客户", "customers"),
+    ("行业", "industry"),
+    ("风险", "risk"),
+    ("业务", "business"),
+    ("产品", "products"),
+    ("最新", "latest"),
+    ("近期", "recent"),
+    ("当前", "current"),
+)
+
+
+def _english_search_terms(question: str) -> str:
+    translated = question
+    for source, target in _CHINESE_SEARCH_TERMS:
+        translated = translated.replace(source, f" {target} ")
+    translated = re.sub(r"[\u3400-\u9fff]+", " ", translated)
+    translated = translated.encode("ascii", "ignore").decode()
+    translated = re.sub(r"\s+", " ", translated).strip()
+    return translated or "latest company financial and business research"
 
 
 def _tavily_candidates(

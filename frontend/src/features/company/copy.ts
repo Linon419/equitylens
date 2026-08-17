@@ -128,6 +128,8 @@ export const companyPageCopy = {
       retrieved: "Retrieved",
       sourceLocation: "Source location",
       excerpt: "Evidence excerpt",
+      showFullExcerpt: "Show full excerpt",
+      hideFullExcerpt: "Hide full excerpt",
       structuredMarketExcerpt:
         "Structured Yahoo Finance market snapshot. The relevant figures are summarized in the answer above.",
       openSource: "Open source",
@@ -410,6 +412,8 @@ export const companyPageCopy = {
       retrieved: "检索时间",
       sourceLocation: "来源位置",
       excerpt: "证据摘录",
+      showFullExcerpt: "展开原文",
+      hideFullExcerpt: "收起原文",
       structuredMarketExcerpt:
         "Yahoo Finance 结构化市场快照，相关关键数据已整理在上方回答中。",
       openSource: "打开来源",
