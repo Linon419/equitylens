@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from pydantic import TypeAdapter, ValidationError
 from loguru import logger
+from pydantic import TypeAdapter, ValidationError
 from sqlmodel import Session
 
 from app.chat.ai_sdk_stream import ChatStreamEvent

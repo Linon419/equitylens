@@ -128,62 +128,44 @@ class CompanyResearchEvidencePipeline:
         ]
         market_gaps: list[str] = []
         selected_skills = analysis_skills or []
-        if selected_skills and self._market_analysis is not None:
+        filing = self._repository.latest_filing(company.id)
+        market_task = (
+            asyncio.create_task(
+                self._market_analysis.collect(
+                    company=company, question=question, skills=selected_skills
+                )
+            )
+            if selected_skills and self._market_analysis is not None
+            else None
+        )
+        filing_task = None
+        if filing is not None and self._repository.filing_is_indexed(filing.id):
+            filing_task = asyncio.create_task(
+                self._retrieve_filing(
+                    company=company, filing=filing, question=question,
+                    context_labels=context_labels, history=history, summary=summary,
+                    locale=locale, retrieval_strategy=retrieval_strategy,
+                )
+            )
+        if market_task is not None:
             try:
                 async with asyncio.timeout(20):
-                    market_records = await self._market_analysis.collect(
-                        company=company,
-                        question=question,
-                        skills=selected_skills,
-                    )
+                    market_records = await market_task
                 records.extend(market_records)
                 if len(market_records) < len(selected_skills):
                     market_gaps.append("MARKET_ANALYSIS_DATA_PARTIAL")
             except Exception:
-                logger.warning(
-                    "Market-analysis evidence unavailable for {}",
-                    company.symbol,
-                )
                 market_gaps.append("MARKET_ANALYSIS_DATA_UNAVAILABLE")
         elif selected_skills:
             market_gaps.append("MARKET_ANALYSIS_DATA_UNAVAILABLE")
-        filing = self._repository.latest_filing(company.id)
-        if filing is not None and self._repository.filing_is_indexed(filing.id):
+        if filing_task is not None:
             try:
-                if retrieval_strategy in ("targeted_search", "hybrid"):
-                    retrieval = await self._retriever.retrieve(
-                        RewriteRequest(
-                            company_name=company.name,
-                            symbol=company.symbol,
-                            locale=locale,
-                            question=question,
-                            context_labels=context_labels,
-                            history=history,
-                            summary=summary,
-                        ),
-                        company_id=company.id,
-                        filing_id=filing.id,
-                    )
-                    records.extend(
-                        _filing_record(company, filing, chunk, self._now())
-                        for chunk in retrieval.chunks
-                    )
-                if retrieval_strategy in ("section_read", "hybrid"):
-                    sections = self._repository.filing_sections(
-                        filing.id,
-                        headings=_section_headings(question, context_labels),
-                        limit=self._section_read_limit,
-                    )
-                    records.extend(
-                        _section_record(company, filing, section, self._now())
-                        for section in sections
-                    )
-                    if not sections:
-                        market_gaps.append("FILING_SECTION_TEXT_MISSING")
+                filing_records, filing_gaps = await filing_task
+                records.extend(filing_records)
+                market_gaps.extend(filing_gaps)
             except Exception:
                 logger.opt(exception=True).warning(
-                    "Filing evidence retrieval unavailable for {}",
-                    company.symbol,
+                    "Filing evidence retrieval unavailable for {}", company.symbol
                 )
                 market_gaps.append("FILING_RETRIEVAL_UNAVAILABLE")
         gaps = [
@@ -205,6 +187,52 @@ class CompanyResearchEvidencePipeline:
         if not records:
             coverage = "insufficient"
         return InternalEvidence(company, records, gaps, coverage)
+
+    async def _retrieve_filing(
+        self,
+        *,
+        company,
+        filing,
+        question,
+        context_labels,
+        history,
+        summary,
+        locale,
+        retrieval_strategy,
+    ) -> tuple[list[ApprovedEvidenceRecord], list[str]]:
+        records: list[ApprovedEvidenceRecord] = []
+        gaps: list[str] = []
+        if retrieval_strategy in ("targeted_search", "hybrid"):
+            retrieval = await self._retriever.retrieve(
+                RewriteRequest(
+                    company_name=company.name,
+                    symbol=company.symbol,
+                    locale=locale,
+                    question=question,
+                    context_labels=context_labels,
+                    history=history,
+                    summary=summary,
+                ),
+                company_id=company.id,
+                filing_id=filing.id,
+            )
+            records.extend(
+                _filing_record(company, filing, chunk, self._now())
+                for chunk in retrieval.chunks
+            )
+        if retrieval_strategy in ("section_read", "hybrid"):
+            sections = self._repository.filing_sections(
+                filing.id,
+                headings=_section_headings(question, context_labels),
+                limit=self._section_read_limit,
+            )
+            records.extend(
+                _section_record(company, filing, section, self._now())
+                for section in sections
+            )
+            if not sections:
+                gaps.append("FILING_SECTION_TEXT_MISSING")
+        return records, gaps
 
     async def add_web(
         self,

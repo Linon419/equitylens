@@ -84,17 +84,8 @@ class TavilyWebSearchProvider:
         locale: str,
         official_hosts: tuple[str, ...] = (),
     ) -> SearchDiscovery:
-        plan = await self._plan(
-            question=question,
-            company_name=company_name,
-            symbol=symbol,
-            internal_coverage=internal_coverage,
-            locale=locale,
-        )
-        if not plan.should_search:
-            return SearchDiscovery(None, [])
-
-        queries = plan.queries[: self._max_queries]
+        del internal_coverage, locale
+        queries = [_deterministic_query(company_name, symbol, question)]
         payloads = await asyncio.gather(
             *(
                 self._search_tavily(query, official_hosts=official_hosts)
@@ -191,6 +182,13 @@ def _planning_prompt(max_queries: int) -> str:
         "name or ticker and prefer regulators, investor relations, exchanges, and "
         f"trusted financial publications. Return at most {max_queries} queries."
     )
+
+
+def _deterministic_query(company_name: str, symbol: str, question: str) -> str:
+    values = normalize_queries([f"{company_name} {symbol} {question}"], limit=1)
+    if not values:
+        raise ValueError("web search query is required")
+    return values[0]
 
 
 def _tavily_candidates(

@@ -8,6 +8,7 @@ import {
   liveSections,
   liveStage,
   messageText,
+  timestampMilliseconds,
   type ResearchUIMessage,
 } from "@/lib/chat/ui-messages";
 import type { CompanyChatCopy } from "../copy";
@@ -412,8 +413,9 @@ function MessageTime({
   value?: string;
 }) {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
+  const milliseconds = timestampMilliseconds(value);
+  if (milliseconds === null) return null;
+  const date = new Date(milliseconds);
   const time = formatMessageTime(date, locale);
   return (
     <time

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -8,13 +9,22 @@ from urllib.parse import quote
 import yfinance as yf
 from loguru import logger
 
-from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.market_analysis_skills import (
+    FINANCE_SKILLS_UPSTREAM_COMMIT,
+    FINANCE_SKILLS_UPSTREAM_REPOSITORY,
+    FINANCE_SKILLS_UPSTREAM_VERSION,
+    MarketAnalysisSkill,
+)
 from app.chat.schemas import ApprovedEvidenceRecord, EvidenceCandidate
 from app.chat.yahoo_market_data import json_safe, mapping, read
 from app.chat.yahoo_market_payloads import build_skill_payload
 from app.models.company_model import Company
 
 MetricPath = tuple[str | int, ...]
+_YAHOO_CACHE_TTL_SECONDS = 15 * 60
+_YAHOO_CACHE_MAX_ENTRIES = 256
+_YahooCacheKey = tuple[int, str, str, tuple[str, ...]]
+_YahooCacheValue = tuple[float, list[ApprovedEvidenceRecord]]
 
 _COMMON_EXCERPT_FIELDS: tuple[tuple[str, MetricPath], ...] = (
     ("Current price", ("quote", "currentPrice")),
@@ -95,6 +105,7 @@ class YahooMarketAnalysisProvider:
     ) -> None:
         self._ticker_factory = ticker_factory
         self._now = now or (lambda: datetime.now(UTC))
+        self._cache: dict[_YahooCacheKey, _YahooCacheValue] = {}
 
     async def collect(
         self,
@@ -105,12 +116,27 @@ class YahooMarketAnalysisProvider:
     ) -> list[ApprovedEvidenceRecord]:
         if company.id is None:
             raise ValueError("persisted company required")
-        return await asyncio.to_thread(
+        key = (
+            company.id,
+            company.symbol,
+            question.strip().casefold(),
+            tuple(sorted(set(skills))),
+        )
+        now = time.monotonic()
+        cached = self._cache.get(key)
+        if cached is not None and now - cached[0] < _YAHOO_CACHE_TTL_SECONDS:
+            return list(cached[1])
+        records = await asyncio.to_thread(
             self._collect,
             company,
             question,
             list(dict.fromkeys(skills)),
         )
+        self._cache[key] = (now, records)
+        if len(self._cache) > _YAHOO_CACHE_MAX_ENTRIES:
+            oldest = min(self._cache, key=lambda item: self._cache[item][0])
+            self._cache.pop(oldest, None)
+        return records
 
     def _collect(
         self,
@@ -191,7 +217,9 @@ def _evidence_record(
         attributes={
             "provider": "yfinance",
             "analysis_skill": skill,
-            "upstream_version": "finance-market-analysis@9.0.0",
+            "upstream_repository": FINANCE_SKILLS_UPSTREAM_REPOSITORY,
+            "upstream_version": FINANCE_SKILLS_UPSTREAM_VERSION,
+            "upstream_commit": FINANCE_SKILLS_UPSTREAM_COMMIT,
         },
     )
     return ApprovedEvidenceRecord(

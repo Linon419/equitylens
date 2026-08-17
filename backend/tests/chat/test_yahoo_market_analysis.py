@@ -145,3 +145,62 @@ async def test_yahoo_provider_computes_pair_correlation_from_question_tickers() 
     assert '"comparison_symbol":"MSFT"' in records[0].source_text
     assert '"pearson_correlation":1.0' in records[0].source_text
     assert '"lookback":"1y daily adjusted closes"' in records[0].source_text
+
+
+@pytest.mark.asyncio
+async def test_yahoo_provider_caches_identical_requests_per_company() -> None:
+    calls: list[str] = []
+
+    def ticker_factory(symbol: str) -> FakeTicker:
+        calls.append(symbol)
+        return FakeTicker(symbol)
+
+    provider = YahooMarketAnalysisProvider(ticker_factory, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+
+    first = await provider.collect(
+        company=company,
+        question="What is AAPL worth?",
+        skills=["company-valuation"],
+    )
+    second = await provider.collect(
+        company=company,
+        question="What is AAPL worth?",
+        skills=["company-valuation"],
+    )
+
+    assert calls == ["AAPL"]
+    assert second == first
+
+
+@pytest.mark.asyncio
+async def test_yahoo_provider_isolates_cache_entries_by_company_id() -> None:
+    calls: list[str] = []
+
+    def ticker_factory(symbol: str) -> FakeTicker:
+        calls.append(symbol)
+        return FakeTicker(symbol)
+
+    provider = YahooMarketAnalysisProvider(ticker_factory, now=lambda: NOW)
+    first_company = Company(
+        id=1,
+        symbol="AAPL",
+        cik="0000320193",
+        name="Apple Inc.",
+    )
+    second_company = first_company.model_copy(update={"id": 2})
+
+    first = await provider.collect(
+        company=first_company,
+        question="What is AAPL worth?",
+        skills=["company-valuation"],
+    )
+    second = await provider.collect(
+        company=second_company,
+        question="What is AAPL worth?",
+        skills=["company-valuation"],
+    )
+
+    assert calls == ["AAPL", "AAPL"]
+    assert first[0].company_id == 1
+    assert second[0].company_id == 2

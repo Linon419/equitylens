@@ -1,5 +1,9 @@
 from typing import Literal
 
+FINANCE_SKILLS_UPSTREAM_REPOSITORY = "https://github.com/himself65/finance-skills"
+FINANCE_SKILLS_UPSTREAM_VERSION = "finance-market-analysis@10.0.0"
+FINANCE_SKILLS_UPSTREAM_COMMIT = "81e1f50900a1b967fa34e5777ea560429311f7f0"
+
 MarketAnalysisSkill = Literal[
     "company-valuation",
     "earnings-preview",
@@ -65,12 +69,17 @@ next-year EPS and revenue estimates. Assess 7/30/60/90-day revisions, upward ver
 downward breadth, implied growth and historical surprise accuracy. Explain whether
 expectations are rising, falling or dispersing, and identify small analyst samples and
 stale periods as lower-confidence evidence.""",
-    "etf-premium": """Calculate premium/discount as (market price - NAV) / NAV.
-Compare the result with the bid-ask spread and the ETF category's normal range. For a
-large move, separate NAV-driven return from excess premium and discuss
-creation/redemption,
-market hours, stale NAV, liquidity and options positioning. Avoid presenting intraday
-indicative values as official end-of-day NAV.""",
+    "etf-premium": """Calculate premium/discount as (market price - NAV) / NAV and
+timestamp both inputs. Compare the result with the bid-ask spread and the ETF category's
+normal range, keeping requested, returned and missing-NAV peer counts visible. For a
+large move, estimate NAV return from same-session holding returns, report holdings
+coverage, and separate NAV-driven return from excess premium. Discuss market-hour
+overlap, creation/redemption constraints, liquidity, options expiry and flow
+persistence. Treat public options open interest as a scenario input: state the
+dealer-positioning sign convention and label GEX-based dealer-volume estimates as
+upper-bound heuristics. Preserve unavailable fields and avoid presenting intraday
+indicative values as official end-of-day
+NAV.""",
     "options-payoff": """Extract each option leg, type, strike, premium, quantity,
 expiry and long/short direction. Ask one clarification when a required leg is missing.
 Calculate expiry payoff, net debit or credit, breakevens, maximum profit and maximum
@@ -148,7 +157,8 @@ def market_analysis_playbook(skills: list[MarketAnalysisSkill]) -> str:
     sections = [f"## {name}\n{_SKILL_PLAYBOOKS[name]}" for name in unique]
     body = "\n\n".join(sections)
     return f"""<market_analysis_playbooks>
-These trusted workflows are adapted for EquityLens from finance-market-analysis.
+These trusted workflows are adapted for EquityLens from
+{FINANCE_SKILLS_UPSTREAM_VERSION} ({FINANCE_SKILLS_UPSTREAM_COMMIT[:12]}).
 Use only the selected workflows and only supplied evidence. Mark missing inputs,
 calculation assumptions, data dates, and provider limitations. All outputs are for
 research and educational use and do not constitute financial advice.

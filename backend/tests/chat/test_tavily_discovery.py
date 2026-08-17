@@ -1,4 +1,3 @@
-import asyncio
 import json
 from typing import Any
 
@@ -33,7 +32,7 @@ class FakePlanner:
 
 
 @pytest.mark.asyncio
-async def test_deepseek_plans_queries_and_tavily_returns_candidates() -> None:
+async def test_tavily_uses_one_deterministic_query_and_returns_candidates() -> None:
     planner = FakePlanner(
         {
             "should_search": True,
@@ -48,16 +47,14 @@ async def test_deepseek_plans_queries_and_tavily_returns_candidates() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        query = request.read().decode()
-        suffix = "ir" if "investor relations" in query else "sec"
         return httpx.Response(
             200,
             json={
-                "request_id": f"tavily-{suffix}",
+                "request_id": "tavily-1",
                 "results": [
                     {
-                        "title": f"SNDK {suffix}",
-                        "url": f"https://investor.sandisk.com/{suffix}",
+                        "title": "SNDK outlook",
+                        "url": "https://investor.sandisk.com/outlook",
                         "content": "Search snippet",
                         "score": 0.91,
                     }
@@ -86,12 +83,12 @@ async def test_deepseek_plans_queries_and_tavily_returns_candidates() -> None:
             official_hosts=("investor.sandisk.com",),
         )
 
-    assert planner.calls[0][1] == {"method": "json_mode"}
-    assert len(requests) == 2
+    assert planner.calls == []
+    assert len(requests) == 1
     assert requests[0].headers["Authorization"] == "Bearer tvly-test"
     assert requests[0].url == "https://api.tavily.com/search"
     assert json.loads(requests[0].read()) == {
-        "query": "SNDK latest investor relations NAND demand",
+        "query": "SanDisk Corporation SNDK What is SNDK's latest demand outlook?",
         "search_depth": "basic",
         "max_results": 5,
         "topic": "finance",
@@ -111,18 +108,19 @@ async def test_deepseek_plans_queries_and_tavily_returns_candidates() -> None:
             "investor.sandisk.com",
         ],
     }
-    assert discovery.provider_request_id == "tavily-ir,tavily-sec"
+    assert discovery.provider_request_id == "tavily-1"
     assert [call.queries for call in discovery.calls] == [
-        ["SNDK latest investor relations NAND demand"],
-        ["SNDK SEC filing supply chain customers"],
+        ["SanDisk Corporation SNDK What is SNDK's latest demand outlook?"]
     ]
-    assert [call.ordinal for call in discovery.calls] == [0, 1]
-    assert discovery.calls[0].candidates[0].url == ("https://investor.sandisk.com/ir")
-    assert discovery.calls[0].candidates[0].title == "SNDK ir"
+    assert [call.ordinal for call in discovery.calls] == [0]
+    assert discovery.calls[0].candidates[0].url == (
+        "https://investor.sandisk.com/outlook"
+    )
+    assert discovery.calls[0].candidates[0].title == "SNDK outlook"
 
 
 @pytest.mark.asyncio
-async def test_deepseek_can_skip_tavily_search() -> None:
+async def test_tavily_searches_when_the_outer_router_requests_web_evidence() -> None:
     planner = FakePlanner(
         {
             "should_search": False,
@@ -131,11 +129,14 @@ async def test_deepseek_can_skip_tavily_search() -> None:
         }
     )
 
-    def unexpected_request(request: httpx.Request) -> httpx.Response:
-        raise AssertionError(f"unexpected Tavily request: {request.url}")
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"results": []}, request=request)
 
     async with httpx.AsyncClient(
-        transport=httpx.MockTransport(unexpected_request)
+        transport=httpx.MockTransport(handler)
     ) as client:
         discovery = await TavilyWebSearchProvider(
             planner,
@@ -151,7 +152,9 @@ async def test_deepseek_can_skip_tavily_search() -> None:
             locale="en-US",
         )
 
-    assert discovery.calls == []
+    assert planner.calls == []
+    assert len(requests) == 1
+    assert len(discovery.calls) == 1
     assert discovery.provider_request_id is None
 
 
@@ -195,7 +198,7 @@ async def test_tavily_supports_free_keyless_search() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tavily_rejects_an_invalid_agent_search_plan() -> None:
+async def test_tavily_rejects_an_empty_deterministic_query() -> None:
     planner = FakePlanner(
         {
             "should_search": True,
@@ -213,18 +216,18 @@ async def test_tavily_rejects_an_invalid_agent_search_plan() -> None:
             model_id="deepseek-research",
             structured_output_method="json_mode",
         )
-        with pytest.raises(ValueError, match="at least one query"):
+        with pytest.raises(ValueError, match="web search query is required"):
             await provider.search(
-                question="What happened today?",
-                company_name="SanDisk Corporation",
-                symbol="SNDK",
+                question=" ",
+                company_name=" ",
+                symbol=" ",
                 internal_coverage="complete",
                 locale="en-US",
             )
 
 
 @pytest.mark.asyncio
-async def test_tavily_runs_queries_concurrently_and_keeps_failed_calls_empty() -> None:
+async def test_tavily_keeps_a_failed_search_call_empty() -> None:
     planner = FakePlanner(
         {
             "should_search": True,
@@ -232,31 +235,8 @@ async def test_tavily_runs_queries_concurrently_and_keeps_failed_calls_empty() -
             "queries": ["SNDK first", "SNDK failing", "SNDK third"],
         }
     )
-    active = 0
-    max_active = 0
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        nonlocal active, max_active
-        active += 1
-        max_active = max(max_active, active)
-        await asyncio.sleep(0.01)
-        active -= 1
-        query = json.loads(request.read())["query"]
-        if query == "SNDK failing":
-            return httpx.Response(503, request=request)
-        return httpx.Response(
-            200,
-            json={
-                "request_id": query.rsplit(" ", 1)[-1],
-                "results": [
-                    {
-                        "title": query,
-                        "url": f"https://www.sec.gov/{query.rsplit(' ', 1)[-1]}",
-                    }
-                ],
-            },
-            request=request,
-        )
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         discovery = await TavilyWebSearchProvider(
@@ -273,7 +253,6 @@ async def test_tavily_runs_queries_concurrently_and_keeps_failed_calls_empty() -
             locale="en-US",
         )
 
-    assert max_active == 3
-    assert [call.ordinal for call in discovery.calls] == [0, 1, 2]
-    assert discovery.calls[1].candidates == []
-    assert discovery.provider_request_id == "first,third"
+    assert [call.ordinal for call in discovery.calls] == [0]
+    assert discovery.calls[0].candidates == []
+    assert discovery.provider_request_id is None

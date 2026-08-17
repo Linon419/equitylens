@@ -262,8 +262,8 @@ def test_chat_defaults_follow_approved_contract() -> None:
     assert value.CHAT_RETRIEVAL_MAX_PER_SECTION == 3
     assert value.CHAT_RETRIEVAL_TOKEN_BUDGET == 6_000
     assert value.CHAT_RRF_K == 60
-    assert value.CHAT_WEB_MAX_QUERIES == 3
-    assert value.CHAT_WEB_MAX_PAGES == 8
+    assert value.CHAT_WEB_MAX_QUERIES == 1
+    assert value.CHAT_WEB_MAX_PAGES == 3
     assert value.CHAT_WEB_SEARCH_PROVIDER == "tavily"
     assert value.CHAT_TAVILY_SEARCH_DEPTH == "basic"
     assert value.CHAT_TAVILY_MAX_RESULTS == 5

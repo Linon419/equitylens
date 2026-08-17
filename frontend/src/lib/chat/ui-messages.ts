@@ -103,6 +103,11 @@ export function liveCitations(message: ResearchUIMessage): ChatCitation[] {
     .map((part) => part.data);
 }
 
+export function timestampMilliseconds(value: string): number | null {
+  const milliseconds = Date.parse(value);
+  return Number.isFinite(milliseconds) ? milliseconds : null;
+}
+
 function findPart<K extends keyof ResearchDataParts>(
   message: ResearchUIMessage,
   kind: K,
@@ -197,26 +202,35 @@ export function reconcileTurn(
 export function sortChatMessages(messages: ChatMessage[]): ChatMessage[] {
   const byId = new Map(messages.map((message) => [message.id, message]));
   const items = [...byId.values()];
-  const turnTimes = new Map<string, string>();
+  const turnTimes = new Map<string, number>();
   for (const message of items) {
     const id = turnId(message);
-    const current = turnTimes.get(id) ?? "";
-    turnTimes.set(id, current > message.created_at ? current : message.created_at);
+    const timestamp = timestampMilliseconds(message.created_at);
+    if (timestamp === null) continue;
+    const current = turnTimes.get(id);
+    if (current === undefined || timestamp > current) {
+      turnTimes.set(id, timestamp);
+    }
   }
   return items.sort((left, right) => {
     const leftTurn = turnId(left);
     const rightTurn = turnId(right);
-    const byTurn = (turnTimes.get(leftTurn) ?? left.created_at).localeCompare(
-      turnTimes.get(rightTurn) ?? right.created_at,
-    );
+    const leftTimestamp = turnTimes.get(leftTurn);
+    const rightTimestamp = turnTimes.get(rightTurn);
+    const byTurn =
+      leftTimestamp !== undefined && rightTimestamp !== undefined
+        ? leftTimestamp - rightTimestamp
+        : left.created_at.localeCompare(right.created_at);
     if (byTurn) return byTurn;
     if (leftTurn === rightTurn && left.role !== right.role) {
       return left.role === "user" ? -1 : 1;
     }
-    return (
-      left.created_at.localeCompare(right.created_at) ||
-      left.id.localeCompare(right.id)
-    );
+    const leftMessageTime = timestampMilliseconds(left.created_at);
+    const rightMessageTime = timestampMilliseconds(right.created_at);
+    if (leftMessageTime !== null && rightMessageTime !== null) {
+      return leftMessageTime - rightMessageTime || left.id.localeCompare(right.id);
+    }
+    return left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id);
   });
 }
 

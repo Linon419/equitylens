@@ -563,6 +563,10 @@ The research Agent's market-analysis playbooks are adapted from the MIT-licensed
 [himself65/finance-skills](https://github.com/himself65/finance-skills), including
 its valuation, earnings, estimates, ETF, options, SEPA, correlation, liquidity,
 and `yfinance` workflows. Thank you to Alex Yang and the project's contributors.
+The reviewed upstream snapshot is pinned in `vendor/finance-skills/manifest.json`.
+Run `python scripts/sync_finance_skills.py --check` to detect an upstream update and
+`python scripts/sync_finance_skills.py --update` to refresh the vendored snapshot
+before reviewing the generated diff and running the backend regression tests.
 
 This repository evolves the foundation into a product-specific US equity
 research platform with a localized React interface, reproducible engineering

@@ -30,6 +30,7 @@ from app.chat.schemas import (
     StructuredContextPack,
 )
 from app.chat.service import PreparedAnswerEvidence
+from app.core.config import settings
 from app.core.errors import DomainError
 from app.main import create_app
 from app.models.chat_model import ChatQuotaLedger, ConversationMessage, MessageCitation
@@ -123,7 +124,8 @@ class JourneyAnswerAgent:
 
 
 @pytest.fixture
-def journey() -> Generator[JourneyHarness, None, None]:
+def journey(monkeypatch: pytest.MonkeyPatch) -> Generator[JourneyHarness, None, None]:
+    monkeypatch.setattr(settings, "CHAT_GUEST_DAILY_LIMIT", 2)
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},

@@ -167,8 +167,8 @@ class Settings(BaseSettings):
     CHAT_RETRIEVAL_MAX_PER_SECTION: int = 3
     CHAT_RETRIEVAL_TOKEN_BUDGET: int = 6_000
     CHAT_RRF_K: int = 60
-    CHAT_WEB_MAX_QUERIES: int = 3
-    CHAT_WEB_MAX_PAGES: int = 8
+    CHAT_WEB_MAX_QUERIES: int = 1
+    CHAT_WEB_MAX_PAGES: int = 3
     CHAT_WEB_SEARCH_PROVIDER: WebSearchProviderName = WebSearchProviderName.TAVILY
     CHAT_TAVILY_SEARCH_DEPTH: TavilySearchDepth = TavilySearchDepth.BASIC
     CHAT_TAVILY_MAX_RESULTS: int = 5

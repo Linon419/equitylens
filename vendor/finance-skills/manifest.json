@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/himself65/finance-skills",
+  "source_group": "plugins/market-analysis/skills",
+  "upstream_commit": "81e1f50900a1b967fa34e5777ea560429311f7f0",
+  "upstream_version": "10.0.0",
+  "selected_skills": [
+    "company-valuation",
+    "earnings-preview",
+    "earnings-recap",
+    "estimate-analysis",
+    "etf-premium",
+    "options-payoff",
+    "saas-valuation-compression",
+    "sepa-strategy",
+    "stock-correlation",
+    "stock-liquidity",
+    "yfinance-data"
+  ]
+}
