@@ -1279,6 +1279,57 @@ async def test_provider_transport_error_maps_to_retryable_agent_error(
     assert "provider timeout" not in str(error.value)
 
 
+@pytest.mark.anyio
+async def test_transient_bad_request_gets_one_stage_local_retry(
+    company: CompanyIdentity,
+    sources: list[OfficialSourceDocument],
+    draft: GraphDraft,
+) -> None:
+    class BadRequestError(Exception):
+        status_code = 400
+
+    model = RecordingModel(
+        structured_outputs={
+            GraphDraft: [BadRequestError("provider rejected"), draft.model_dump()]
+        }
+    )
+    agent = OpenAISupplyChainAgent(model=model, model_id="deepseek-fixture")
+
+    result = await agent.extract_graph(company=company, sources=sources)
+
+    assert result == draft
+    assert len(model.structured_calls) == 1
+    assert model.structured_outputs[GraphDraft] == []
+
+
+@pytest.mark.anyio
+async def test_repeated_bad_request_remains_a_safe_fatal_error(
+    company: CompanyIdentity,
+    sources: list[OfficialSourceDocument],
+) -> None:
+    class BadRequestError(Exception):
+        status_code = 400
+
+    model = RecordingModel(
+        structured_outputs={
+            GraphDraft: [
+                BadRequestError("first provider rejection"),
+                BadRequestError("second provider rejection"),
+            ]
+        }
+    )
+    agent = OpenAISupplyChainAgent(model=model, model_id="deepseek-fixture")
+
+    with pytest.raises(SupplyChainAgentError) as error:
+        await agent.extract_graph(company=company, sources=sources)
+
+    assert error.value.code == "AGENT_PROVIDER_REJECTED"
+    assert error.value.retryable is False
+    assert "provider rejection" not in str(error.value)
+    assert model.structured_calls == []
+    assert model.structured_outputs[GraphDraft] == []
+
+
 def test_dependency_wires_deterministic_graph_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

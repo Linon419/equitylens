@@ -514,7 +514,18 @@ class OpenAISupplyChainAgent:
                 provider_error = None
             except Exception as error:
                 provider_error = SupplyChainAgentError.from_provider(error)
-                if not provider_error.retryable:
+                status_code = getattr(error, "status_code", None)
+                retry_rejected_once = attempt == 0 and status_code == 400
+                logger.warning(
+                    "Supply chain Agent provider call failed: "
+                    "stage={} attempt={} error_type={} status_code={} retryable={}",
+                    stage,
+                    attempt + 1,
+                    type(error).__name__,
+                    status_code if isinstance(status_code, int) else None,
+                    provider_error.retryable or retry_rejected_once,
+                )
+                if not provider_error.retryable and not retry_rejected_once:
                     raise provider_error from None
             if attempt == 0:
                 attempt_messages = [
