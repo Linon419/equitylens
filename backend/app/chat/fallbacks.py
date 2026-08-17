@@ -1,6 +1,61 @@
 from app.chat.intents import AgentRouteDecision
 from app.chat.market_analysis_skills import infer_market_analysis_skills
 
+_SECTION_READ_MARKERS = (
+    "主要盈利",
+    "靠什么赚钱",
+    "商业模式",
+    "核心业务",
+    "业务模式",
+    "风险因素",
+    "business model",
+    "make money",
+    "core business",
+    "risk factors",
+)
+
+
+class DeterministicCompanyRouter:
+    """Route a company-scoped chat without an additional model call."""
+
+    model_id = "deterministic-company-router.v1"
+
+    async def route(
+        self,
+        *,
+        question: str,
+        company_name: str,
+        symbol: str,
+        locale: str,
+        history: list[str],
+        summary: str | None = None,
+    ) -> AgentRouteDecision:
+        del summary
+        conversation = fast_conversation_route(question, locale)
+        if conversation is not None:
+            return conversation
+        overview = fast_company_overview_route(
+            question,
+            company_name=company_name,
+            symbol=symbol,
+            locale=locale,
+        )
+        if overview is not None:
+            return overview
+        normalized = question.casefold()
+        resolved_question = f"{company_name} ({symbol}): {question.strip()}"
+        return AgentRouteDecision(
+            interaction_mode="research",
+            is_follow_up=bool(history),
+            analysis_skills=infer_market_analysis_skills(question),
+            retrieval_strategy=(
+                "section_read"
+                if any(marker in normalized for marker in _SECTION_READ_MARKERS)
+                else "targeted_search"
+            ),
+            resolved_question=resolved_question,
+        )
+
 
 def fast_conversation_route(
     question: str,
@@ -56,6 +111,7 @@ def fast_company_overview_route(
         interaction_mode="research",
         is_follow_up=False,
         analysis_skills=[],
+        retrieval_strategy="hybrid",
         resolved_question=resolved_question,
     )
 
@@ -94,6 +150,7 @@ def _looks_like_research_question(question: str) -> bool:
         "营收",
         "收入",
         "利润",
+        "盈利",
         "现金流",
         "估值",
         "市盈率",

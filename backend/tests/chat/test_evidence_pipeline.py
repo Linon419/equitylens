@@ -58,6 +58,12 @@ class FakeRetriever:
         )
 
 
+class FailingRetriever:
+    async def retrieve(self, request, **kwargs) -> FilingRetrievalResult:
+        del request, kwargs
+        raise RuntimeError("embedding provider unavailable")
+
+
 @dataclass
 class FakeWebSearch:
     result: WebSearchResult
@@ -249,6 +255,84 @@ async def test_deterministic_summary_has_hard_character_bound() -> None:
 
     assert len(result) <= 20
     assert result.endswith("newest message")
+
+
+@pytest.mark.asyncio
+async def test_pipeline_degrades_when_filing_retrieval_is_unavailable() -> None:
+    company = Company(
+        id=1,
+        symbol="AAPL",
+        cik="0000320193",
+        name="Apple Inc.",
+    )
+    filing = Filing(
+        company_id=1,
+        accession_number="0000320193-25-000079",
+        form="10-K",
+        fiscal_period="FY2025",
+        filed_at=date(2025, 10, 31),
+        report_date=date(2025, 9, 27),
+        primary_document="aapl-20250927.htm",
+        source_url="https://www.sec.gov/aapl-20250927.htm",
+        retrieved_at=NOW,
+    )
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FailingRetriever(),
+        FakeWebSearch(WebSearchResult(decision="not_needed")),
+        now=lambda: NOW,
+    )
+
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question="AAPL 主要盈利靠什么？",
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="zh-CN",
+        retrieval_strategy="targeted_search",
+    )
+
+    assert internal.coverage == "partial"
+    assert [record.candidate.source_kind for record in internal.records] == [
+        "graph"
+    ]
+    assert internal.evidence_gaps == ["FILING_RETRIEVAL_UNAVAILABLE"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_skips_web_for_filing_supported_business_question() -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    web = FakeWebSearch(WebSearchResult(decision="agent_requested"))
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FakeRetriever(chunk),
+        web,
+        now=lambda: NOW,
+    )
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question="AAPL 主要盈利靠什么？",
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="zh-CN",
+    )
+
+    prepared = await pipeline.add_web(
+        internal=internal,
+        company=company,
+        question="AAPL 主要盈利靠什么？",
+        locale="zh-CN",
+        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+        conversation_id=uuid4(),
+        assistant_message_id=uuid4(),
+    )
+
+    assert web.calls == []
+    assert prepared.evidence.web_search_used is False
 
 
 @dataclass

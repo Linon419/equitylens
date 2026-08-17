@@ -24,6 +24,7 @@ from app.chat.web_search import (
     BoundedWebSearchService,
     SelectedWebPage,
     WebSearchRequest,
+    WebSearchResult,
 )
 from app.models.company_model import Company
 from app.models.research_model import Filing
@@ -36,6 +37,41 @@ _SECTION_HEADING_HINTS: tuple[tuple[str, str], ...] = (
     (r"\blegal proceeding|litigation|诉讼", "legal proceeding"),
     (r"\bproperti|facilit|物业|设施", "propert"),
     (r"\bcontrols and procedures|internal control|内部控制", "controls"),
+)
+
+_CURRENT_WEB_MARKERS = (
+    "current",
+    "currently",
+    "latest",
+    "recent",
+    "today",
+    "now",
+    "当前",
+    "目前",
+    "最新",
+    "近期",
+    "今天",
+)
+_EXTERNAL_WEB_MARKERS = (
+    "supplier",
+    "customer",
+    "competitor",
+    "industry",
+    "regulatory",
+    "regulation",
+    "market share",
+    "news",
+    "supply chain",
+    "供应商",
+    "客户",
+    "竞争",
+    "行业",
+    "监管",
+    "市场份额",
+    "新闻",
+    "产业链",
+    "上游",
+    "下游",
 )
 
 
@@ -113,36 +149,43 @@ class CompanyResearchEvidencePipeline:
             market_gaps.append("MARKET_ANALYSIS_DATA_UNAVAILABLE")
         filing = self._repository.latest_filing(company.id)
         if filing is not None and self._repository.filing_is_indexed(filing.id):
-            if retrieval_strategy in ("targeted_search", "hybrid"):
-                retrieval = await self._retriever.retrieve(
-                    RewriteRequest(
-                        company_name=company.name,
-                        symbol=company.symbol,
-                        locale=locale,
-                        question=question,
-                        context_labels=context_labels,
-                        history=history,
-                        summary=summary,
-                    ),
-                    company_id=company.id,
-                    filing_id=filing.id,
+            try:
+                if retrieval_strategy in ("targeted_search", "hybrid"):
+                    retrieval = await self._retriever.retrieve(
+                        RewriteRequest(
+                            company_name=company.name,
+                            symbol=company.symbol,
+                            locale=locale,
+                            question=question,
+                            context_labels=context_labels,
+                            history=history,
+                            summary=summary,
+                        ),
+                        company_id=company.id,
+                        filing_id=filing.id,
+                    )
+                    records.extend(
+                        _filing_record(company, filing, chunk, self._now())
+                        for chunk in retrieval.chunks
+                    )
+                if retrieval_strategy in ("section_read", "hybrid"):
+                    sections = self._repository.filing_sections(
+                        filing.id,
+                        headings=_section_headings(question, context_labels),
+                        limit=self._section_read_limit,
+                    )
+                    records.extend(
+                        _section_record(company, filing, section, self._now())
+                        for section in sections
+                    )
+                    if not sections:
+                        market_gaps.append("FILING_SECTION_TEXT_MISSING")
+            except Exception:
+                logger.opt(exception=True).warning(
+                    "Filing evidence retrieval unavailable for {}",
+                    company.symbol,
                 )
-                records.extend(
-                    _filing_record(company, filing, chunk, self._now())
-                    for chunk in retrieval.chunks
-                )
-            if retrieval_strategy in ("section_read", "hybrid"):
-                sections = self._repository.filing_sections(
-                    filing.id,
-                    headings=_section_headings(question, context_labels),
-                    limit=self._section_read_limit,
-                )
-                records.extend(
-                    _section_record(company, filing, section, self._now())
-                    for section in sections
-                )
-                if not sections:
-                    market_gaps.append("FILING_SECTION_TEXT_MISSING")
+                market_gaps.append("FILING_RETRIEVAL_UNAVAILABLE")
         gaps = [
             gap.code
             for gap in structured_context.gaps
@@ -176,19 +219,22 @@ class CompanyResearchEvidencePipeline:
     ) -> PreparedAnswerEvidence:
         if internal.company.id != company.id or company.id is None:
             raise ValueError("internal evidence company mismatch")
-        result = await self._web_search.search(
-            WebSearchRequest(
-                question=question,
-                company_name=company.name,
-                symbol=company.symbol,
-                locale=locale,
-                internal_coverage=internal.coverage,
-                official_hosts=_official_hosts(internal.records),
-                principal_scope=_principal_scope(principal),
-                conversation_id=conversation_id,
-                message_id=assistant_message_id,
+        if _web_search_needed(internal, question):
+            result = await self._web_search.search(
+                WebSearchRequest(
+                    question=question,
+                    company_name=company.name,
+                    symbol=company.symbol,
+                    locale=locale,
+                    internal_coverage=internal.coverage,
+                    official_hosts=_official_hosts(internal.records),
+                    principal_scope=_principal_scope(principal),
+                    conversation_id=conversation_id,
+                    message_id=assistant_message_id,
+                )
             )
-        )
+        else:
+            result = WebSearchResult(decision="not_needed")
         records = list(internal.records)
         records.extend(_web_record(page, question) for page in result.selected_pages)
         gaps = list(internal.evidence_gaps)
@@ -248,6 +294,20 @@ def _filing_record(company, filing: Filing, chunk, retrieved_at: datetime):
         company_id=company.id,
         candidate=candidate,
         source_text=chunk.text,
+    )
+
+
+def _web_search_needed(internal: InternalEvidence, question: str) -> bool:
+    normalized = question.casefold()
+    if any(marker in normalized for marker in _CURRENT_WEB_MARKERS):
+        return True
+    if any(marker in normalized for marker in _EXTERNAL_WEB_MARKERS):
+        return True
+    if internal.coverage == "insufficient" or not internal.records:
+        return True
+    return not any(
+        record.candidate.source_kind in {"filing", "financial"}
+        for record in internal.records
     )
 
 

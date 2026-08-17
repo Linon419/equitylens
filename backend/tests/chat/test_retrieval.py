@@ -5,6 +5,7 @@ import pytest
 
 from app.chat.retrieval import (
     ChunkCandidate,
+    DeterministicQueryRewriter,
     HybridFilingRetriever,
     OpenAIQueryRewriter,
     QueryRewrite,
@@ -45,6 +46,31 @@ def test_rewrite_request_keeps_latest_eight_messages() -> None:
 
     assert request.history == [f"message-{index}" for index in range(4, 12)]
     assert request.required_terms == ["2025", "Services revenue", "FY2025"]
+
+
+@pytest.mark.asyncio
+async def test_deterministic_rewriter_builds_multilingual_filing_query() -> None:
+    request = RewriteRequest(
+        company_name="Lumentum Holdings Inc.",
+        symbol="LITE",
+        locale="zh-CN",
+        question="FY2025 主要盈利靠什么？",
+        context_labels=[],
+        history=[],
+    )
+
+    result = await DeterministicQueryRewriter().rewrite(request)
+
+    assert result.current_intent is False
+    assert result.display_query == "LITE FY2025 主要盈利靠什么？"
+    for expected in (
+        "LITE",
+        "Lumentum Holdings Inc.",
+        "FY2025",
+        "business model revenue profit drivers segments",
+        "主要盈利靠什么",
+    ):
+        assert expected in result.filing_query_en
 
 
 def test_rewrite_validation_preserves_ticker_period_metric_and_entity() -> None:

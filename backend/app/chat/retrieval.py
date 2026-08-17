@@ -60,6 +60,17 @@ Both queries must preserve the ticker, explicit fiscal periods, dates, metrics,
 and selected entities. Set current_intent when the user asks for current or
 recent information. Use only the supplied conversation data."""
 
+_SEMANTIC_EXPANSIONS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("盈利", "利润", "赚钱", "靠什么"),
+        "business model revenue profit drivers segments",
+    ),
+    (("业务", "产品"), "business products segments"),
+    (("风险",), "risk factors"),
+    (("客户",), "customers revenue concentration"),
+    (("供应商", "产业链", "上游", "下游"), "suppliers customers supply chain"),
+)
+
 
 @dataclass
 class RewriteRequest:
@@ -142,6 +153,34 @@ class OpenAIQueryRewriter:
             )
         result = await runnable.ainvoke(messages)
         rewrite = QueryRewrite.model_validate(result)
+        validate_query_rewrite(request, rewrite)
+        return rewrite
+
+
+class DeterministicQueryRewriter:
+    """Build a multilingual retrieval query without an LLM round trip."""
+
+    async def rewrite(self, request: RewriteRequest) -> QueryRewrite:
+        normalized = request.question.casefold()
+        expansions = [
+            expansion
+            for markers, expansion in _SEMANTIC_EXPANSIONS
+            if any(marker in normalized for marker in markers)
+        ]
+        filing_query = _bounded_query(
+            [
+                request.symbol,
+                *request.required_terms,
+                request.company_name,
+                *expansions,
+                request.question,
+            ]
+        )
+        rewrite = QueryRewrite(
+            filing_query_en=filing_query,
+            display_query=_display_query(request),
+            current_intent=_has_current_intent(request.question),
+        )
         validate_query_rewrite(request, rewrite)
         return rewrite
 
@@ -527,6 +566,33 @@ def _deduplicate(values: list[str]) -> list[str]:
         seen.add(key)
         result.append(value)
     return result
+
+
+def _bounded_query(values: list[str], *, limit: int = 500) -> str:
+    query = ""
+    for value in _deduplicate(_clean_values(values)):
+        separator = " " if query else ""
+        remaining = limit - len(query) - len(separator)
+        if remaining <= 0:
+            break
+        query += separator + value[:remaining]
+    return query
+
+
+def _display_query(request: RewriteRequest, *, limit: int = 500) -> str:
+    display = f"{request.symbol} {request.question}"
+    if len(display) <= limit:
+        return display
+    truncated = display[:limit].rstrip()
+    missing_periods = [
+        period
+        for period in _extract_periods(request.question)
+        if _searchable(period) not in _searchable(truncated)
+    ]
+    if not missing_periods:
+        return truncated
+    suffix = " " + " ".join(missing_periods)
+    return truncated[: limit - len(suffix)].rstrip() + suffix
 
 
 def _searchable(value: str) -> str:

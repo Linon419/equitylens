@@ -24,20 +24,18 @@ from app.chat.evidence_pipeline import (
     CompanyResearchEvidencePipeline,
     DeterministicConversationSummarizer,
 )
+from app.chat.fallbacks import DeterministicCompanyRouter
 from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
 from app.chat.openai_agent import (
     ChatCompletionsPlanningModel,
-    ChatCompletionsRoutingModel,
     CitationBoundAnswerAgent,
-    ModelDirectedIntentRouter,
     OpenAIResponsesPlanningModel,
-    OpenAIResponsesRoutingModel,
 )
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
 from app.chat.repository import ConversationRepository
 from app.chat.retrieval import (
+    DeterministicQueryRewriter,
     HybridFilingRetriever,
-    OpenAIQueryRewriter,
     SqlFilingChunkRepository,
 )
 from app.chat.service import CompanyResearchChatService
@@ -679,15 +677,6 @@ def get_chat_retriever(
     session: SessionDep,
     embeddings: ChatEmbeddingProviderDep,
 ) -> HybridFilingRetriever:
-    rewriter = OpenAIQueryRewriter(
-        create_fast_chat_model(
-            model=settings.CHAT_MODEL,
-            temperature=0,
-            timeout=60,
-            max_retries=0,
-        ),
-        structured_output_method=settings.LLM_STRUCTURED_OUTPUT_METHOD.value,
-    )
     return HybridFilingRetriever(
         SqlFilingChunkRepository(
             session,
@@ -696,7 +685,7 @@ def get_chat_retriever(
             embedding_model=settings.CHAT_EMBEDDING_MODEL,
         ),
         embeddings,
-        rewriter,
+        DeterministicQueryRewriter(),
         candidate_limit=settings.CHAT_RETRIEVAL_CANDIDATES,
         max_chunks=settings.CHAT_RETRIEVAL_MAX_CHUNKS,
         max_per_section=settings.CHAT_RETRIEVAL_MAX_PER_SECTION,
@@ -876,35 +865,12 @@ ChatAnswerAgentDep = Annotated[
 ]
 
 
-def get_chat_intent_router(
-    client: ChatOpenAIClientDep,
-) -> ModelDirectedIntentRouter:
-    if settings.LLM_API_KEY is not None or settings.LLM_BASE_URL is not None:
-        return ModelDirectedIntentRouter(
-            ChatCompletionsRoutingModel(
-                create_fast_chat_model(
-                    model=settings.CHAT_MODEL,
-                    temperature=0,
-                    timeout=15,
-                    max_tokens=1_000,
-                    max_retries=0,
-                ),
-                model_id=settings.CHAT_MODEL,
-                structured_output_method=(settings.LLM_STRUCTURED_OUTPUT_METHOD.value),
-            )
-        )
-    if client is None:
-        raise RuntimeError("OpenAI Responses client is unavailable")
-    return ModelDirectedIntentRouter(
-        OpenAIResponsesRoutingModel(
-            client,
-            model_id=settings.CHAT_MODEL,
-        )
-    )
+def get_chat_intent_router() -> DeterministicCompanyRouter:
+    return DeterministicCompanyRouter()
 
 
 ChatIntentRouterDep = Annotated[
-    ModelDirectedIntentRouter,
+    DeterministicCompanyRouter,
     Depends(get_chat_intent_router),
 ]
 

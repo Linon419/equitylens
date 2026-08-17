@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from app.api import deps
+from app.chat.fallbacks import DeterministicCompanyRouter
 from app.chat.intents import AgentRouteDecision, IntentRoutingRequest
 from app.chat.openai_agent import (
     AnswerModelOutputError,
@@ -623,38 +624,20 @@ def test_chat_answer_dependency_routes_custom_llm_to_chat_completions(
     }
 
 
-def test_chat_intent_dependency_routes_custom_llm_to_chat_completions(
+def test_chat_intent_dependency_uses_deterministic_router(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    recorded: dict[str, Any] = {}
-    chat_model = object()
-
-    def create_model(**kwargs: Any) -> object:
-        recorded.update(kwargs)
-        return chat_model
-
-    monkeypatch.setattr(deps, "create_fast_chat_model", create_model)
-    monkeypatch.setattr(deps.settings, "LLM_API_KEY", "deepseek-key")
-    monkeypatch.setattr(deps.settings, "LLM_BASE_URL", "https://api.deepseek.com")
-    monkeypatch.setattr(deps.settings, "RESEARCH_MODEL", "deepseek-chat")
-    monkeypatch.setattr(deps.settings, "CHAT_MODEL_OVERRIDE", None)
     monkeypatch.setattr(
-        deps.settings,
-        "LLM_STRUCTURED_OUTPUT_METHOD",
-        SimpleNamespace(value="json_mode"),
+        deps,
+        "create_fast_chat_model",
+        lambda **kwargs: pytest.fail(
+            f"intent routing must stay local: {kwargs}"
+        ),
     )
 
-    router = deps.get_chat_intent_router(SimpleNamespace())
+    router = deps.get_chat_intent_router()
 
-    assert isinstance(router._model, ChatCompletionsRoutingModel)
-    assert router._model._model is chat_model
-    assert recorded == {
-        "model": "deepseek-chat",
-        "temperature": 0,
-        "timeout": 15,
-        "max_tokens": 1_000,
-        "max_retries": 0,
-    }
+    assert isinstance(router, DeterministicCompanyRouter)
 
 
 @pytest.mark.asyncio
