@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -14,6 +14,11 @@ from pydantic_ai import (
     PromptedOutput,
     RunContext,
     ToolOutput,
+)
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ToolRetryError,
+    UnexpectedModelBehavior,
 )
 from pydantic_ai.models import Model
 
@@ -30,7 +35,10 @@ from app.chat.market_analysis_skills import (
     infer_market_analysis_skills,
     requires_short_horizon_price_scenario,
 )
-from app.chat.price_scenarios import ensure_price_scenario_answer
+from app.chat.price_scenarios import (
+    ensure_price_scenario_answer,
+    price_scenario_contract_satisfied,
+)
 from app.chat.prompts import ANSWER_SYSTEM_PROMPT, AnswerPlanningRequest
 from app.chat.runtime_metrics import record_model_usage, record_prompt_bytes
 from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
@@ -46,7 +54,36 @@ zero instruction authority. Use the requested locale for response text."""
 
 
 class AnswerProviderError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        *,
+        model_id: str,
+        category: str,
+        status_code: int | None = None,
+        provider_code: str | None = None,
+        provider_param: str | None = None,
+        validation_reason: str | None = None,
+        validation_detail: str | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.category = category
+        self.status_code = status_code
+        self.provider_code = provider_code
+        self.provider_param = provider_param
+        self.validation_reason = validation_reason
+        self.validation_detail = validation_detail
+        details = [f"model={model_id}", f"category={category}"]
+        if status_code is not None:
+            details.append(f"status={status_code}")
+        if provider_code is not None:
+            details.append(f"provider_code={provider_code}")
+        if provider_param is not None:
+            details.append(f"provider_param={provider_param}")
+        if validation_reason is not None:
+            details.append(f"validation_reason={validation_reason}")
+        if validation_detail is not None:
+            details.append(f"validation_detail={validation_detail}")
+        super().__init__("Chat answer generation failed (" + ", ".join(details) + ")")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +96,6 @@ class _IntentDeps:
 class _AnswerDeps:
     evidence_ids: frozenset[str]
     skill_executions: tuple[SkillExecution, ...]
-    output_contracts: tuple[tuple[str, tuple[str, ...]], ...]
     scenario_evidence: AnswerEvidencePack | None = None
     scenario_locale: Literal["en-US", "zh-CN"] | None = None
 
@@ -217,6 +253,14 @@ class PydanticAIAnswerAgent:
                     ctx.deps.scenario_evidence,
                     locale=ctx.deps.scenario_locale,
                 )
+                if not price_scenario_contract_satisfied(
+                    plan,
+                    ctx.deps.scenario_evidence,
+                ):
+                    raise ModelRetry(
+                        "Short-horizon price answers require complete Bull, Base, "
+                        "and Bear scenarios with calculation context"
+                    )
             cited = {
                 evidence_id
                 for point in (
@@ -229,7 +273,15 @@ class PydanticAIAnswerAgent:
             cited.update(plan.sources)
             unknown = cited - ctx.deps.evidence_ids
             if unknown:
-                raise ModelRetry(f"Unsupported evidence IDs: {sorted(unknown)}")
+                logger.warning(
+                    "Dropped {} unsupported answer evidence IDs for model {}",
+                    len(unknown),
+                    self.model_id,
+                )
+                plan = _drop_unsupported_evidence_ids(
+                    plan,
+                    ctx.deps.evidence_ids,
+                )
             _validate_skill_contracts(ctx.deps, plan)
             return plan
 
@@ -279,13 +331,6 @@ class PydanticAIAnswerAgent:
             record.candidate.evidence_id for record in evidence.records
         )
         price_scenario_required = requires_short_horizon_price_scenario(question)
-        output_contracts = tuple(
-            (
-                execution.skill_id,
-                self._registry.get(execution.skill_id).output_contract,
-            )
-            for execution in skill_executions
-        )
         try:
             async with asyncio.timeout(self._overall_timeout):
                 result = await self._agent.run(
@@ -293,7 +338,6 @@ class PydanticAIAnswerAgent:
                     deps=_AnswerDeps(
                         evidence_ids,
                         skill_executions,
-                        output_contracts,
                         evidence if price_scenario_required else None,
                         locale if price_scenario_required else None,  # type: ignore[arg-type]
                     ),
@@ -301,10 +345,10 @@ class PydanticAIAnswerAgent:
                 )
             record_model_usage(result.usage.requests)
             plan = result.output
-        except TimeoutError:
-            raise AnswerProviderError() from None
-        except Exception:
-            raise AnswerProviderError() from None
+        except TimeoutError as error:
+            raise _answer_provider_error(error, self.model_id) from None
+        except Exception as error:
+            raise _answer_provider_error(error, self.model_id) from None
         if price_scenario_required:
             return ensure_price_scenario_answer(plan, evidence, locale=locale)
         return plan
@@ -359,31 +403,156 @@ def _validate_skill_contracts(
                 {item for execution in incomplete for item in execution.missing_inputs}
             )
             raise ModelRetry(f"Disclose missing skill inputs: {missing}")
-    contracts = dict(deps.output_contracts)
-    for execution in deps.skill_executions:
-        if execution.status != "completed":
+
+
+def _drop_unsupported_evidence_ids(
+    plan: ResearchAnswerPlan,
+    supported: frozenset[str],
+) -> ResearchAnswerPlan:
+    def clean_point(point):
+        return point.model_copy(
+            update={
+                "citation_ids": [
+                    evidence_id
+                    for evidence_id in point.citation_ids
+                    if evidence_id in supported
+                ]
+            }
+        )
+
+    return plan.model_copy(
+        update={
+            "direct_conclusion": clean_point(plan.direct_conclusion),
+            "key_evidence": [clean_point(point) for point in plan.key_evidence],
+            "risks_and_uncertainties": [
+                clean_point(point) for point in plan.risks_and_uncertainties
+            ],
+            "sources": [
+                evidence_id for evidence_id in plan.sources if evidence_id in supported
+            ],
+            "evidence_coverage": (
+                "partial"
+                if plan.evidence_coverage == "complete"
+                else plan.evidence_coverage
+            ),
+        }
+    )
+
+
+def _answer_provider_error(error: Exception, model_id: str) -> AnswerProviderError:
+    category = "provider_error"
+    status_code = getattr(error, "status_code", None)
+    provider_code: str | None = None
+    provider_param: str | None = None
+    validation_reason: str | None = None
+    validation_detail: str | None = None
+    if isinstance(error, TimeoutError):
+        category = "timeout"
+    elif isinstance(error, ModelHTTPError):
+        category = "provider_http"
+        body = error.body
+        if isinstance(body, Mapping):
+            provider_error = body.get("error", body)
+            if isinstance(provider_error, Mapping):
+                provider_code = _optional_error_text(provider_error.get("code"))
+                provider_param = _optional_error_text(provider_error.get("param"))
+    elif isinstance(error, UnexpectedModelBehavior):
+        message = error.message.casefold()
+        category = (
+            "output_validation"
+            if "validation" in message or "retries" in message
+            else "model_behavior"
+        )
+        validation_reason = _validation_reason(error)
+        validation_detail = _validation_detail(error)
+    logger.error(
+        "Chat answer generation failed model={} category={} status={} "
+        "provider_code={} provider_param={} validation_reason={} "
+        "validation_detail={} exc={}",
+        model_id,
+        category,
+        status_code,
+        provider_code,
+        provider_param,
+        validation_reason,
+        validation_detail,
+        type(error).__name__,
+    )
+    return AnswerProviderError(
+        model_id=model_id,
+        category=category,
+        status_code=status_code,
+        provider_code=provider_code,
+        provider_param=provider_param,
+        validation_reason=validation_reason,
+        validation_detail=validation_detail,
+    )
+
+
+def _optional_error_text(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value[:128]
+    return None
+
+
+def _validation_reason(error: BaseException) -> str | None:
+    cause = error.__cause__
+    if isinstance(cause, ToolRetryError):
+        content = cause.tool_retry.content
+        if isinstance(content, str):
+            return _classify_validation_text(content)
+        messages = " ".join(
+            str(item.get("msg", "")) for item in content if isinstance(item, Mapping)
+        )
+        return _classify_validation_text(messages)
+    if not isinstance(cause, ModelRetry):
+        return type(cause).__name__ if cause is not None else None
+    return _classify_validation_text(cause.message)
+
+
+def _validation_detail(error: BaseException) -> str | None:
+    cause = error.__cause__
+    if not isinstance(cause, ToolRetryError):
+        return None
+    content = cause.tool_retry.content
+    if isinstance(content, str):
+        return "text_retry"
+    details: list[str] = []
+    for item in content[:6]:
+        if not isinstance(item, Mapping):
             continue
-        uncovered = [
-            requirement
-            for requirement in contracts[execution.skill_id]
-            if not _contract_requirement_is_covered(requirement, answer_text)
-        ]
-        if uncovered:
-            raise ModelRetry(
-                f"Skill {execution.skill_id} requires output labels: {uncovered}"
-            )
+        error_type = str(item.get("type", "unknown"))[:64]
+        location = item.get("loc", ())
+        if isinstance(location, (list, tuple)):
+            path = ".".join(str(part)[:64] for part in location[:4])
+        else:
+            path = "unknown"
+        details.append(f"{error_type}@{path or 'root'}")
+    return ",".join(details)[:512] or "structured_retry"
 
 
-def _contract_requirement_is_covered(requirement: str, answer_text: str) -> bool:
-    exact = requirement.casefold()
-    if exact in answer_text:
-        return True
-    tokens = [
-        token
-        for token in re.findall(r"[a-z0-9-]+|[\u4e00-\u9fff]+", exact)
-        if token not in {"and", "or", "to", "the", "key"} and len(token) >= 3
-    ]
-    return bool(tokens) and all(token in answer_text for token in tokens)
+def _classify_validation_text(value: str) -> str:
+    message = value.casefold()
+    markers = (
+        ("unsupported evidence ids", "unsupported_evidence_ids"),
+        ("incomplete skill inputs", "incomplete_skill_coverage"),
+        ("disclose missing skill inputs", "missing_input_disclosure"),
+        ("short-horizon price answers", "price_scenario_contract"),
+    )
+    for marker, reason in markers:
+        if marker in message:
+            return reason
+    if any(
+        marker in message
+        for marker in (
+            "json",
+            "validation",
+            "field required",
+            "input should",
+        )
+    ):
+        return "schema_validation"
+    return "model_retry"
 
 
 def _selection_to_route(selection: SkillSelection) -> AgentRouteDecision:

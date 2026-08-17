@@ -1,7 +1,12 @@
 from pathlib import Path
 
 import pytest
-from pydantic_ai import models
+from pydantic_ai import ModelRetry, models
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ToolRetryError,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.models.test import TestModel
 
 from app.chat.pydantic_agents import (
@@ -159,7 +164,7 @@ async def test_structured_output_method_maps_to_pydantic_mode(
     assert type(router._agent.output_type).__name__ == expected_type
 
 
-async def test_answer_rejects_completed_skill_without_required_outputs() -> None:
+async def test_answer_uses_only_relevant_completed_skill_outputs() -> None:
     agent = PydanticAIAnswerAgent(
         TestModel(custom_output_args=_answer_plan().model_dump(mode="json"))
     )
@@ -171,14 +176,15 @@ async def test_answer_rejects_completed_skill_without_required_outputs() -> None
         status="completed",
     )
 
-    with pytest.raises(AnswerProviderError):
-        await agent.create_plan(
-            "What is Apple worth?",
-            _evidence_pack(),
-            locale="en-US",
-            analysis_skills=["company-valuation"],
-            skill_executions=(execution,),
-        )
+    result = await agent.create_plan(
+        "当前估值倍数反映了什么预期？",
+        _evidence_pack(),
+        locale="zh-CN",
+        analysis_skills=["company-valuation"],
+        skill_executions=(execution,),
+    )
+
+    assert result.direct_conclusion.text == "Revenue grew."
 
 
 async def test_answer_requires_missing_input_disclosure() -> None:
@@ -201,6 +207,28 @@ async def test_answer_requires_missing_input_disclosure() -> None:
             analysis_skills=["options-payoff"],
             skill_executions=(execution,),
         )
+
+
+async def test_answer_drops_unsupported_evidence_ids_without_retry() -> None:
+    output = _answer_plan().model_copy(deep=True)
+    valid_id = _evidence_pack().records[0].candidate.evidence_id
+    output.direct_conclusion.citation_ids = [valid_id, "invented-id"]
+    output.key_evidence[0].citation_ids = ["invented-id"]
+    output.sources = ["invented-id", valid_id]
+    agent = PydanticAIAnswerAgent(
+        TestModel(custom_output_args=output.model_dump(mode="json"))
+    )
+
+    result = await agent.create_plan(
+        "What does the valuation imply?",
+        _evidence_pack(),
+        locale="en-US",
+    )
+
+    assert result.direct_conclusion.citation_ids == [valid_id]
+    assert result.key_evidence[0].citation_ids == []
+    assert result.sources == [valid_id]
+    assert result.evidence_coverage == "partial"
 
 
 async def test_answer_requires_every_short_horizon_scenario_label() -> None:
@@ -228,3 +256,101 @@ async def test_answer_requires_every_short_horizon_scenario_label() -> None:
             analysis_skills=["yfinance-data"],
             skill_executions=(execution,),
         )
+
+
+async def test_answer_preserves_provider_400_diagnostics(monkeypatch) -> None:
+    agent = PydanticAIAnswerAgent(TestModel())
+    error = ModelHTTPError(
+        400,
+        "deepseek-v4-flash",
+        {
+            "error": {
+                "message": "Invalid response format",
+                "code": "invalid_request",
+                "param": "response_format",
+            }
+        },
+    )
+
+    async def fail_run(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(agent._agent, "run", fail_run)
+
+    with pytest.raises(AnswerProviderError) as captured:
+        await agent.create_plan(
+            "What does the valuation imply?",
+            _evidence_pack(),
+            locale="en-US",
+        )
+
+    assert captured.value.model_id == "test"
+    assert captured.value.category == "provider_http"
+    assert captured.value.status_code == 400
+    assert captured.value.provider_code == "invalid_request"
+    assert captured.value.provider_param == "response_format"
+
+
+async def test_answer_classifies_output_validation_reason(monkeypatch) -> None:
+    agent = PydanticAIAnswerAgent(TestModel())
+    try:
+        raise ModelRetry("Unsupported evidence IDs: ['invented-id']")
+    except ModelRetry as cause:
+        validation_error = UnexpectedModelBehavior(
+            "Exceeded maximum output retries (1)"
+        )
+        validation_error.__cause__ = cause
+
+    async def fail_run(*args, **kwargs):
+        raise validation_error
+
+    monkeypatch.setattr(agent._agent, "run", fail_run)
+
+    with pytest.raises(AnswerProviderError) as captured:
+        await agent.create_plan(
+            "What does the valuation imply?",
+            _evidence_pack(),
+            locale="en-US",
+        )
+
+    assert captured.value.category == "output_validation"
+    assert captured.value.validation_reason == "unsupported_evidence_ids"
+
+
+async def test_answer_classifies_schema_validation_reason(monkeypatch) -> None:
+    agent = PydanticAIAnswerAgent(TestModel())
+    from pydantic_ai.messages import RetryPromptPart
+
+    retry = RetryPromptPart(
+        content=[
+            {
+                "type": "missing",
+                "loc": ("direct_conclusion",),
+                "msg": "Field required",
+                "input": {},
+            }
+        ],
+        tool_name="return_research_answer",
+    )
+    try:
+        raise ToolRetryError(retry)
+    except ToolRetryError as cause:
+        validation_error = UnexpectedModelBehavior(
+            "Exceeded maximum output retries (1)"
+        )
+        validation_error.__cause__ = cause
+
+    async def fail_run(*args, **kwargs):
+        raise validation_error
+
+    monkeypatch.setattr(agent._agent, "run", fail_run)
+
+    with pytest.raises(AnswerProviderError) as captured:
+        await agent.create_plan(
+            "What does the valuation imply?",
+            _evidence_pack(),
+            locale="en-US",
+        )
+
+    assert captured.value.validation_reason == "schema_validation"
+    assert captured.value.validation_detail == "missing@direct_conclusion"

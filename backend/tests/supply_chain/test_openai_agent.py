@@ -1303,7 +1303,7 @@ async def test_transient_bad_request_gets_one_stage_local_retry(
 
 
 @pytest.mark.anyio
-async def test_repeated_bad_request_remains_a_safe_fatal_error(
+async def test_repeated_bad_request_becomes_a_safe_retryable_error(
     company: CompanyIdentity,
     sources: list[OfficialSourceDocument],
 ) -> None:
@@ -1323,8 +1323,8 @@ async def test_repeated_bad_request_remains_a_safe_fatal_error(
     with pytest.raises(SupplyChainAgentError) as error:
         await agent.extract_graph(company=company, sources=sources)
 
-    assert error.value.code == "AGENT_PROVIDER_REJECTED"
-    assert error.value.retryable is False
+    assert error.value.code == "AGENT_PROVIDER_UNAVAILABLE"
+    assert error.value.retryable is True
     assert "provider rejection" not in str(error.value)
     assert model.structured_calls == []
     assert model.structured_outputs[GraphDraft] == []

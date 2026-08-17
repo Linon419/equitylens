@@ -26,10 +26,7 @@ def ensure_price_scenario_answer(
         return plan
     record, payload = source
     sepa_source = _skill_source(evidence.records, "sepa-strategy")
-    if _contains_price_scenario_contract(
-        plan,
-        require_sepa=sepa_source is not None,
-    ):
+    if price_scenario_contract_satisfied(plan, evidence):
         return plan
     scenario = payload["short_horizon_scenario"]
     if not all(
@@ -68,10 +65,9 @@ def ensure_price_scenario_answer(
     )
 
 
-def _contains_price_scenario_contract(
+def price_scenario_contract_satisfied(
     plan: ResearchAnswerPlan,
-    *,
-    require_sepa: bool,
+    evidence: AnswerEvidencePack,
 ) -> bool:
     text = " ".join(
         [plan.direct_conclusion.text, *(point.text for point in plan.key_evidence)]
@@ -91,6 +87,7 @@ def _contains_price_scenario_contract(
         label in text for label in contract_labels
     )
     sepa_labels = ("trend conditions", "pivot", "buy zone", "stop scenario")
+    require_sepa = _skill_source(evidence.records, "sepa-strategy") is not None
     return price_contract_present and (
         not require_sepa or all(label in text for label in sepa_labels)
     )

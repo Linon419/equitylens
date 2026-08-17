@@ -259,6 +259,20 @@ def test_supply_chain_graph_sync_accepts_graph_job(phase_2_api) -> None:
     assert duplicate.json()["status"] == "active_job"
 
 
+def test_supply_chain_graph_sync_accepts_foreign_issuer_annual_filing(
+    phase_2_api,
+) -> None:
+    response = phase_2_api.client.post(
+        "/api/v1/companies/BABA/supply-chain-graph/sync",
+        json={"force_refresh": False},
+        headers=graph_headers(),
+    )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "accepted"
+    assert response.json()["job"]["result_kind"] == "supply_chain_graph"
+
+
 def test_supply_chain_graph_sync_reuses_completed_cached_snapshot(
     phase_2_api,
 ) -> None:

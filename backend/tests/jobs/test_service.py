@@ -421,6 +421,48 @@ async def test_graph_dispatch_failure_refunds_and_retry_rereserves(
 
 
 @pytest.mark.asyncio
+async def test_failed_graph_job_does_not_block_replacement_generation(
+    job_session: Session,
+    job_company: Company,
+    job_backend,
+) -> None:
+    principal = RequestPrincipal.guest("graph-guest", "graph-ip")
+    configured = graph_services(job_session, job_backend)
+    first = await synchronize_supply_chain_graph(
+        job_session,
+        company=job_company,
+        principal=principal,
+        latest_accession=ACCESSION,
+        force_refresh=False,
+        services=configured,
+    )
+    assert first.job is not None
+    failed = job_session.get(IngestionJob, first.job.id)
+    assert failed is not None
+    failed.state = "failed"
+    failed.current_step = "extracting"
+    failed.error_code = "AGENT_PROVIDER_REJECTED"
+    refund_job_analysis(configured.quota_repository, failed.id, now=NOW)
+    job_session.add(failed)
+    job_session.commit()
+
+    replacement = await synchronize_supply_chain_graph(
+        job_session,
+        company=job_company,
+        principal=principal,
+        latest_accession=ACCESSION,
+        force_refresh=False,
+        services=configured,
+    )
+
+    assert replacement.status == "accepted"
+    assert replacement.job is not None
+    assert replacement.job.id != failed.id
+    job_session.refresh(failed)
+    assert failed.deduplication_key.endswith(f":failed:{failed.id}")
+
+
+@pytest.mark.asyncio
 async def test_graph_retry_resumes_before_failed_stage(
     job_session: Session,
     job_company: Company,

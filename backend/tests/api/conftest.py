@@ -81,10 +81,17 @@ class FakeSecProvider:
 
     async def resolve_company(self, symbol: str) -> CompanyReference:
         self.calls.append(symbol)
-        if symbol not in {"AAPL", "MSFT"}:
+        if symbol not in {"AAPL", "BABA", "MSFT"}:
             from app.core.errors import DomainError
 
             raise DomainError("COMPANY_NOT_FOUND", 404)
+        if symbol == "BABA":
+            return CompanyReference(
+                symbol=symbol,
+                cik="0001577552",
+                name="Alibaba Group Holding Limited",
+                exchange="NYSE",
+            )
         return CompanyReference(
             symbol=symbol,
             cik="0000320193" if symbol == "AAPL" else "0000789019",
@@ -109,7 +116,14 @@ class FakeSecProvider:
             / "sec"
             / "aapl_submissions.json"
         )
-        return json.loads(path.read_text())
+        payload = json.loads(path.read_text())
+        if cik == "0001577552":
+            recent = payload["filings"]["recent"]
+            recent["form"] = [
+                "20-F" if form == "10-K" else form
+                for form in recent["form"]
+            ]
+        return payload
 
 
 @dataclass

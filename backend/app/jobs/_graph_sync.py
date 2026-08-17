@@ -75,7 +75,7 @@ async def synchronize_supply_chain_graph(
             quota=quota,
         )
     if not force_refresh:
-        _release_failed_system_key(session, base_key)
+        _release_failed_key(session, base_key)
     job_id = uuid4()
     key = f"{base_key}:refresh:{job_id}" if force_refresh else base_key
     job = IngestionJob(
@@ -206,20 +206,19 @@ def _active_job(session: Session, company_id: int) -> IngestionJob | None:
     ).first()
 
 
-def _release_failed_system_key(session: Session, base_key: str) -> None:
+def _release_failed_key(session: Session, base_key: str) -> None:
     job = session.exec(
         select(IngestionJob)
         .where(
             IngestionJob.deduplication_key == base_key,
             IngestionJob.job_type == "supply_chain_graph",
-            IngestionJob.requested_by_type == "system",
             IngestionJob.state == "failed",
         )
         .with_for_update()
     ).first()
     if job is None:
         return
-    job.deduplication_key = f"{base_key}:failed-system:{job.id}"
+    job.deduplication_key = f"{base_key}:failed:{job.id}"
     session.add(job)
     session.commit()
 
