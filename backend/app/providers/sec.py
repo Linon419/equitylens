@@ -19,6 +19,7 @@ class FilingReference:
     report_date: str
     primary_document: str
     source_url: str
+    items: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,13 @@ class SecDataProvider(Protocol):
     async def download_filing(self, filing: FilingReference) -> FilingContent: ...
 
     async def download_official_filing(
+        self,
+        filing: FilingReference,
+        *,
+        max_bytes: int,
+    ) -> FilingContent: ...
+
+    async def download_earnings_release(
         self,
         filing: FilingReference,
         *,

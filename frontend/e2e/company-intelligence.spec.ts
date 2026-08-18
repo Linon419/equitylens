@@ -1,25 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-const SYMBOLS = [
-  "AAPL",
-  "MSFT",
-  "NVDA",
-  "AMZN",
-  "GOOGL",
-  "META",
-  "TSLA",
-  "JPM",
-  "XOM",
-  "COST",
-  "NFLX",
-];
+const BACKEND = `http://127.0.0.1:${process.env.PLAYWRIGHT_BACKEND_PORT ?? "8001"}`;
 
 test.beforeEach(async ({ page, request }) => {
-  await request.post("http://127.0.0.1:8001/__e2e__/reset");
+  await request.post(`${BACKEND}/__e2e__/reset`);
   await installFakeGoogle(page);
 });
 
-test("guest completes bilingual evidence-first company research", async ({
+test("guest opens bilingual evidence-first company research", async ({
   page,
 }) => {
   await page.goto("/en-US/dashboard");
@@ -35,27 +23,20 @@ test("guest completes bilingual evidence-first company research", async ({
   await expect(page.getByRole("columnheader", { name: "TTM" })).toBeVisible();
   await expect(page.getByText("Price history")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Run agent analysis" }).click();
-  await expect(page.getByText("Queued")).toBeVisible();
-  await expect(page.getByText(/1 daily analyses remaining/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Key businesses" })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page.getByText("Analysis complete")).toBeVisible();
-
-  await page.getByRole("button", { name: /Citation/ }).first().click();
-  await expect(
-    page.getByRole("dialog", { name: "Source evidence" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Close evidence" }).last().click();
+  const dialog = page.getByRole("dialog", { name: "Ask EquityLens" });
+  await expect(dialog.getByText("Ready to research")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Research question" }).fill(
+    "What were Apple's FY2025 revenue and gross margin?",
+  );
+  await dialog.getByRole("button", { name: "Send question" }).click();
+  await expect(dialog.getByText("Evidence coverage: complete")).toBeVisible();
 
   await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
   await expect(page).toHaveURL(/\/zh-CN\/companies\/AAPL$/);
-  await expect(page.getByRole("heading", { name: "关键业务" })).toBeVisible();
-  await expect(page.getByText("测试：Devices and services")).toBeVisible();
-  await expect(page.getByRole("button", { name: "运行 Agent 分析" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "询问 EquityLens" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "投研问题" })).toBeEnabled();
   await page.reload();
-  await expect(page.getByText(/1.*次今日分析剩余/)).toBeVisible();
+  await expect(page.getByText(/9.*次研究问答剩余/)).toBeVisible();
 });
 
 test("guest generates and explores an evidence-backed supply chain graph", async ({
@@ -203,7 +184,7 @@ test("a resolved neighbor can become the next research center", async ({ page })
   await expect(page).toHaveURL(/\/en-US\/companies\/TSM$/);
 });
 
-test("authenticated watchlist persists and ten-analysis limit is enforced", async ({
+test("authenticated watchlist persists", async ({
   page,
 }) => {
   await page.goto("/en-US/login");
@@ -218,23 +199,7 @@ test("authenticated watchlist persists and ten-analysis limit is enforced", asyn
   await page.getByRole("button", { name: "Remove AAPL" }).click();
   await expect(page.getByText("No saved companies yet. Add a ticker to begin.")).toBeVisible();
 
-  const statuses = await page.evaluate(async (symbols) => {
-    const result: number[] = [];
-    for (const symbol of symbols) {
-      const response = await fetch(`/api/research/companies/${symbol}/sync`, {
-        method: "POST",
-      });
-      result.push(response.status);
-    }
-    return result;
-  }, SYMBOLS);
-  expect(statuses.slice(0, 10)).toEqual(Array(10).fill(202));
-  expect(statuses[10]).toBe(429);
-
-  await page.goto("/en-US/companies/NFLX");
-  await page.getByRole("button", { name: "Run agent analysis" }).click();
-  await expect(page.getByText(/Daily allowance used/)).toBeVisible();
-  await expect(page.getByRole("link", { name: /Sign in for/ })).toHaveCount(0);
+  await expect(page.getByText("No saved companies yet. Add a ticker to begin.")).toBeVisible();
 });
 
 async function installFakeGoogle(page: import("@playwright/test").Page) {

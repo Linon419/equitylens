@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 from collections.abc import Generator
@@ -79,6 +80,7 @@ from app.supply_chain.schemas import (  # noqa: E402
     GraphLocalization,
     GraphVerification,
     OfficialSourceDocument,
+    OfficialSourceMetadata,
     ResolvedEntity,
     SourcePlan,
 )
@@ -134,14 +136,50 @@ def graph_fixture(name: str) -> dict[str, Any]:
 
 
 GRAPH_SOURCES_PAYLOAD = graph_fixture("aapl_sources.json")
-GRAPH_SOURCES = [
+_GRAPH_SOURCE_DOCUMENTS = [
     OfficialSourceDocument.model_validate(item)
     for item in GRAPH_SOURCES_PAYLOAD["documents"]
 ]
+_GRAPH_CHANNEL_SOURCE = next(
+    source
+    for source in _GRAPH_SOURCE_DOCUMENTS
+    if source.source_key == "source:apple-channel-program"
+)
+
+
+def graph_sources_for_minimal_plan() -> list[OfficialSourceDocument]:
+    sources: list[OfficialSourceDocument] = []
+    for source in _GRAPH_SOURCE_DOCUMENTS:
+        if source.source_key == "source:apple-2025-supplier-list":
+            body = f"{source.body_text}\n\n{_GRAPH_CHANNEL_SOURCE.body_text}"
+            source = source.model_copy(
+                update={
+                    "body_text": body,
+                    "content_hash": hashlib.sha256(body.encode()).hexdigest(),
+                }
+            )
+        sources.append(source)
+    return sources
+
+
+GRAPH_SOURCES = graph_sources_for_minimal_plan()
 GRAPH_PLAN = SourcePlan.model_validate(GRAPH_SOURCES_PAYLOAD["source_plan"])
-GRAPH_DRAFT = GraphDraft.model_validate(graph_fixture("aapl_draft.json"))
+
+
+def graph_fixture_for_minimal_sources(name: str) -> dict[str, Any]:
+    payload = graph_fixture(name)
+    for edge in payload.get("edges", payload.get("edge_verifications", [])):
+        for evidence in edge["evidence_refs"]:
+            if evidence["source_key"] == "source:apple-channel-program":
+                evidence["source_key"] = "source:apple-2025-supplier-list"
+    return payload
+
+
+GRAPH_DRAFT = GraphDraft.model_validate(
+    graph_fixture_for_minimal_sources("aapl_draft.json")
+)
 GRAPH_VERIFICATION = GraphVerification.model_validate(
-    graph_fixture("aapl_verification.json")
+    graph_fixture_for_minimal_sources("aapl_verification.json")
 )
 GRAPH_ACCEPTED = validate_for_publication(
     draft=GRAPH_DRAFT,
@@ -283,6 +321,22 @@ class E2EChatAnswerAgent:
 
 
 class E2EOfficialSourceTools:
+    async def list_official_sources(
+        self,
+        *,
+        company,
+        query,
+        source_types,
+    ) -> list[OfficialSourceMetadata]:
+        del company, query
+        return [
+            OfficialSourceMetadata.model_validate(
+                source.model_dump(include=set(OfficialSourceMetadata.model_fields))
+            )
+            for source in GRAPH_SOURCES
+            if source.source_type in source_types
+        ]
+
     async def fetch_official_source(
         self,
         *,

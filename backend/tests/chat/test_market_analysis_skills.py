@@ -6,7 +6,9 @@ from app.chat.market_analysis_skills import (
     FINANCE_SKILLS_UPSTREAM_REPOSITORY,
     FINANCE_SKILLS_UPSTREAM_VERSION,
     MARKET_ANALYSIS_SKILLS,
+    infer_market_analysis_skills,
     market_analysis_playbook,
+    requires_recent_news,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -73,3 +75,12 @@ def test_yfinance_playbook_requires_short_horizon_scenarios() -> None:
 
     assert "Bull/Base/Bear ranges" in prompt
     assert "realized volatility" in prompt
+
+
+def test_news_questions_route_to_yfinance_data_in_both_locales() -> None:
+    assert infer_market_analysis_skills("苹果最近有什么新闻？") == ["yfinance-data"]
+    assert infer_market_analysis_skills("What is AAPL's latest news?") == [
+        "yfinance-data"
+    ]
+    assert requires_recent_news("苹果近期有什么最新消息？")
+    assert requires_recent_news("Show recent company news for AAPL")

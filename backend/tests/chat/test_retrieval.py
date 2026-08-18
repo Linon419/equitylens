@@ -302,22 +302,26 @@ class RecordingChunkRepository:
         self,
         *,
         company_id,
-        filing_id,
+        filing_id=None,
+        filing_ids=(),
         query,
         limit,
     ):
-        self.fts_calls.append((company_id, filing_id, query, limit))
+        scope = filing_id if filing_id is not None else filing_ids
+        self.fts_calls.append((company_id, scope, query, limit))
         return [candidate(1, section=1), candidate(2, section=2)]
 
     def vector_candidates(
         self,
         *,
         company_id,
-        filing_id,
+        filing_id=None,
+        filing_ids=(),
         embedding,
         limit,
     ):
-        self.vector_calls.append((company_id, filing_id, embedding, limit))
+        scope = filing_id if filing_id is not None else filing_ids
+        self.vector_calls.append((company_id, scope, embedding, limit))
         return [candidate(2, section=2), candidate(3, section=3)]
 
 
@@ -354,3 +358,27 @@ async def test_retriever_filters_company_filing_and_uses_locked_limits() -> None
         UUID(int=3),
     ]
     assert result.rewrite.display_query == "AAPL FY2025 revenue"
+
+
+@pytest.mark.asyncio
+async def test_retriever_searches_filing_bundle_with_one_query_embedding() -> None:
+    repository = RecordingChunkRepository()
+    embeddings = FakeEmbeddingProvider()
+    retriever = HybridFilingRetriever(repository, embeddings, FakeRewriter())
+    filing_ids = (UUID(int=98), UUID(int=99))
+    request = RewriteRequest(
+        company_name="Apple Inc.",
+        symbol="AAPL",
+        locale="en-US",
+        question="How did FY2025 revenue change?",
+        context_labels=[],
+        history=[],
+    )
+
+    await retriever.retrieve(request, company_id=1, filing_ids=filing_ids)
+
+    assert repository.fts_calls == [(1, filing_ids, "AAPL FY2025 revenue", 20)]
+    assert repository.vector_calls == [
+        (1, filing_ids, [0.1, 0.2, 0.3], 20)
+    ]
+    assert embeddings.queries == ["AAPL FY2025 revenue"]

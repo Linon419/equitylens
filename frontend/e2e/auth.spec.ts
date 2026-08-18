@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+const BACKEND = `http://127.0.0.1:${process.env.PLAYWRIGHT_BACKEND_PORT ?? "8001"}`;
+
 test.beforeEach(async ({ page, request }) => {
-  await request.post("http://127.0.0.1:8001/__e2e__/reset");
+  await request.post(`${BACKEND}/__e2e__/reset`);
   await page.route("https://accounts.google.com/gsi/client", (route) =>
     route.fulfill({
       body: "",

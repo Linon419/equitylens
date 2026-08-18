@@ -131,6 +131,18 @@ class FakeSecProvider:
         raise AssertionError(f"unexpected company lookup: {symbol}")
 
     async def get_submissions(self, cik: str) -> dict:
+        if cik == "0000320193":
+            return {
+                "filings": {
+                    "recent": {
+                        "accessionNumber": ["0000320193-25-000079"],
+                        "filingDate": ["2025-10-31"],
+                        "reportDate": ["2025-09-27"],
+                        "form": ["10-K"],
+                        "primaryDocument": ["aapl-20250927.htm"],
+                    }
+                }
+            }
         assert cik == "0001577552"
         return {
             "filings": {
@@ -370,6 +382,60 @@ def test_ready_index_sync_triggers_system_graph_precompute(chat_api) -> None:
             )
         ).one()
         assert graph_job.requested_by_type == "system"
+
+
+def test_ready_annual_index_queues_new_incremental_filing(chat_api) -> None:
+    with Session(chat_api.engine) as session:
+        filing = session.exec(select(Filing).where(Filing.company_id == 1)).one()
+        section = session.exec(
+            select(FilingSection).where(FilingSection.filing_id == filing.id)
+        ).one()
+        session.add(
+            FilingChunk(
+                company_id=1,
+                filing_id=filing.id,
+                section_id=section.id,
+                ordinal=0,
+                text=section.text,
+                token_count=4,
+                content_hash="a" * 64,
+                chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+                embedding_model=settings.CHAT_EMBEDDING_MODEL,
+                embedding=[0.0] * settings.CHAT_EMBEDDING_DIMENSIONS,
+            )
+        )
+        session.commit()
+
+    class IncrementalSecProvider(FakeSecProvider):
+        async def get_submissions(self, cik: str) -> dict:
+            assert cik == "0000320193"
+            return {
+                "filings": {
+                    "recent": {
+                        "accessionNumber": [
+                            "0000320193-26-000001",
+                            "0000320193-25-000079",
+                        ],
+                        "filingDate": ["2026-05-01", "2025-10-31"],
+                        "reportDate": ["2026-03-31", "2025-09-27"],
+                        "form": ["10-Q", "10-K"],
+                        "primaryDocument": [
+                            "aapl-20260331.htm",
+                            "aapl-20250927.htm",
+                        ],
+                    }
+                }
+            }
+
+    chat_api.client.app.dependency_overrides[get_sec_data_provider] = (
+        lambda: IncrementalSecProvider()
+    )
+
+    indexed = chat_api.client.post("/api/v1/companies/AAPL/chat-index/sync")
+
+    assert indexed.status_code == 202
+    assert indexed.json()["status"] == "accepted"
+    assert [call["job_type"] for call in chat_api.jobs.calls] == ["filing_index"]
 
 
 def test_index_sync_queues_20_f_download_when_filing_is_missing(chat_api) -> None:

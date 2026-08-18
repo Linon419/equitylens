@@ -40,7 +40,7 @@ from app.chat.structured_repository import SqlStructuredContextRepository
 from app.companies.service import get_or_create_company
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.filings.mapper import latest_annual_filing
+from app.filings.mapper import latest_filing_evidence
 from app.jobs._filing_index import (
     FilingIndexSynchronizationServices,
     synchronize_filing_index,
@@ -93,19 +93,31 @@ async def synchronize_chat_index(
     if company.id is None:
         raise DomainError("COMPANY_NOT_FOUND", 404)
     repository = SqlStructuredContextRepository(session)
-    filing = repository.latest_filing(company.id)
-    accession_number = filing.accession_number if filing is not None else None
-    if filing is None:
-        submissions = await sec_provider.get_submissions(company.cik)
-        reference = latest_annual_filing(company.cik, submissions)
-        accession_number = reference.accession_number
-        filing = repository.filing_by_accession(company.id, accession_number)
+    submissions = await sec_provider.get_submissions(company.cik)
+    references = latest_filing_evidence(company.cik, submissions)
+    stored = [
+        repository.filing_by_accession(company.id, reference.accession_number)
+        for reference in references
+    ]
+    complete = all(
+        filing is not None
+        and repository.filing_is_indexed(
+            filing.id,
+            schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
+            embedding_model=settings.CHAT_EMBEDDING_MODEL,
+        )
+        for filing in stored
+    )
+    filing = stored[0] if complete else None
+    evidence_version = ",".join(
+        reference.accession_number for reference in references
+    )
     result = await synchronize_filing_index(
         session,
         company=company,
         principal=principal,
         filing=filing,
-        accession_number=accession_number,
+        accession_number=evidence_version,
         services=FilingIndexSynchronizationServices(
             job_backend=backend,
             schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,

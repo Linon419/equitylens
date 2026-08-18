@@ -29,7 +29,7 @@ Release stage: Phase 2 beta
     published graph during refresh.
 11. Google users can persist and remove watchlist companies.
 12. Investors can open a company-scoped research panel, prepare the latest
-    annual filing index at zero quota cost, synthesize company context on demand,
+    annual-plus-incremental filing indexes at zero quota cost, synthesize company context on demand,
     and ask questions in English or Chinese.
 13. DeepSeek routes conversation, clarification, and research turns, resolves
     follow-ups from history, selects relevant market-analysis playbooks, and
@@ -49,14 +49,14 @@ Release stage: Phase 2 beta
 | Backend | FastAPI, SQLModel, Alembic, provider contracts |
 | Market context | Yahoo development adapter with cache and stale fallback |
 | Financials | SEC XBRL Company Facts mapping with annual/TTM provenance |
-| Filings | Latest annual filing selection (10-K or 20-F), compressed artifact persistence, section parsing |
+| Filings | Annual baseline plus bounded post-annual 10-Q/8-K/6-K selection, compressed artifact persistence, section parsing |
 | Intelligence | Structured generation, verification, localization invariants, citations |
 | Supply-chain graph | AI source planning/extraction/verification/localization plus deterministic publication gates |
 | Graph evidence | Private S3/MinIO or Vercel Blob artifacts with public capped excerpts |
-| Research chat | Available: model-directed routing, 11 market-analysis playbooks, Yahoo-derived evidence, hybrid filing retrieval, Agent-selected web evidence, SSE, and citation-source binding |
+| Research chat | Available: model-directed routing, 11 market-analysis playbooks, Yahoo-derived evidence, annual-plus-incremental hybrid filing retrieval, Agent-selected web evidence, SSE, and citation-source binding |
 | Jobs | Database state machine with Vercel Workflow and Redis/RQ adapters |
 | Identity | Signed guest principal, rotating Google sessions, same-origin BFF |
-| Quality | Backend suite, 192 frontend tests, production build, and 19 Playwright journeys |
+| Quality | Backend suite, 194 frontend tests, production build, and 19 Playwright journeys |
 
 ## Release validation (Docker host gate pending)
 

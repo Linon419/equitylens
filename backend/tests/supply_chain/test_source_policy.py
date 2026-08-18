@@ -300,6 +300,7 @@ async def test_pinned_network_backend_rejects_an_unvalidated_hostname() -> None:
 
 
 def test_public_suffix_extractor_is_offline_only() -> None:
+    assert PUBLIC_SUFFIX_EXTRACTOR._cache.enabled is False
     assert PUBLIC_SUFFIX_EXTRACTOR.suffix_list_urls == ()
     assert PUBLIC_SUFFIX_EXTRACTOR(
         "investor.apple.com"

@@ -48,6 +48,18 @@ class FakeStructuredRepository:
 
 
 @dataclass
+class IncrementalStructuredRepository(FakeStructuredRepository):
+    updates: list[Filing] = field(default_factory=list)
+
+    def evidence_filings(self, company_id: int) -> list[Filing]:
+        assert company_id == self.filing.company_id
+        return [self.filing, *self.updates]
+
+    def filing_is_indexed(self, filing_id) -> bool:
+        return filing_id in {self.filing.id, *(filing.id for filing in self.updates)}
+
+
+@dataclass
 class FakeRetriever:
     chunk: ChunkCandidate
     calls: list[dict[str, Any]] = field(default_factory=list)
@@ -421,6 +433,48 @@ async def test_pipeline_skips_web_for_filing_supported_business_question() -> No
 
 
 @pytest.mark.asyncio
+async def test_pipeline_retrieves_annual_and_incremental_filings_together() -> None:
+    company, annual, chunk, _section = retrieval_fixtures()
+    quarterly = Filing(
+        company_id=company.id,
+        accession_number="0000320193-26-000001",
+        form="10-Q",
+        fiscal_period="Quarter ended 2026-03-31",
+        filed_at=date(2026, 5, 1),
+        report_date=date(2026, 3, 31),
+        primary_document="aapl-20260331.htm",
+        source_url="https://www.sec.gov/aapl-20260331.htm",
+        retrieved_at=NOW,
+    )
+    quarterly_chunk = replace(
+        chunk,
+        filing_id=quarterly.id,
+        heading="Item 2. Management discussion",
+        source_url=quarterly.source_url,
+    )
+    retriever = FakeRetriever(quarterly_chunk)
+    pipeline = CompanyResearchEvidencePipeline(
+        IncrementalStructuredRepository(annual, [quarterly]),
+        retriever,
+        FakeWebSearch(WebSearchResult(decision="not_needed")),
+        now=lambda: NOW,
+    )
+
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question="What changed in the latest quarter?",
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="en-US",
+    )
+
+    assert retriever.calls[0]["filing_ids"] == (annual.id, quarterly.id)
+    assert internal.records[-1].candidate.title.startswith("AAPL 10-Q")
+
+
+@pytest.mark.asyncio
 async def test_pipeline_searches_web_for_next_week_price_scenario() -> None:
     company, filing, chunk, _section = retrieval_fixtures()
     web = FakeWebSearch(WebSearchResult(decision="not_needed"))
@@ -518,6 +572,137 @@ async def test_pipeline_skips_web_when_selected_skill_inputs_are_complete() -> N
 
     assert web.calls == []
     assert prepared.skill_executions[0].status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_skips_web_when_yahoo_news_is_fresh() -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    market = FakeMarketAnalysis(
+        _yahoo_news_record(
+            company_id=1,
+            published_at="2026-07-15T08:00:00+00:00",
+        )
+    )
+    web = FakeWebSearch(WebSearchResult(decision="agent_requested"))
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FakeRetriever(chunk),
+        web,
+        market,
+        now=lambda: NOW,
+    )
+    question = "What is the latest AAPL news?"
+
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question=question,
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="en-US",
+        analysis_skills=["yfinance-data"],
+    )
+    prepared = await pipeline.add_web(
+        internal=internal,
+        company=company,
+        question=question,
+        locale="en-US",
+        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+        conversation_id=uuid4(),
+        assistant_message_id=uuid4(),
+    )
+
+    assert web.calls == []
+    assert prepared.evidence.web_search_used is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("published_at", [None, "2026-07-10T08:00:00+00:00"])
+async def test_pipeline_searches_web_when_yahoo_news_is_missing_or_stale(
+    published_at: str | None,
+) -> None:
+    company, filing, chunk, _section = retrieval_fixtures()
+    market = FakeMarketAnalysis(
+        _yahoo_news_record(company_id=1, published_at=published_at)
+    )
+    web = FakeWebSearch(WebSearchResult(decision="not_needed"))
+    pipeline = CompanyResearchEvidencePipeline(
+        FakeStructuredRepository(filing),
+        FakeRetriever(chunk),
+        web,
+        market,
+        now=lambda: NOW,
+    )
+    question = "苹果最近有什么新闻？"
+
+    internal = await pipeline.prepare_internal(
+        company=company,
+        structured_context=structured_pack(),
+        question=question,
+        context_labels=[],
+        history=[],
+        summary=None,
+        locale="zh-CN",
+        analysis_skills=["yfinance-data"],
+    )
+    await pipeline.add_web(
+        internal=internal,
+        company=company,
+        question=question,
+        locale="zh-CN",
+        principal=RequestPrincipal.guest("g" * 64, "i" * 64),
+        conversation_id=uuid4(),
+        assistant_message_id=uuid4(),
+    )
+
+    assert len(web.calls) == 1
+
+
+def _yahoo_news_record(
+    *,
+    company_id: int,
+    published_at: str | None,
+) -> ApprovedEvidenceRecord:
+    recent_news = []
+    if published_at is not None:
+        recent_news.append(
+            {
+                "title": "Apple product update",
+                "publisher": "Reuters",
+                "published_at": published_at,
+                "url": "https://example.com/apple-update",
+                "summary": "Apple announced an update.",
+            }
+        )
+    candidate = EvidenceCandidate(
+        evidence_id="financial:yahoo:yfinance-data:AAPL",
+        source_kind="financial",
+        source_id="yfinance-data:AAPL",
+        title="AAPL Yahoo market analysis · yfinance-data",
+        source_url="https://finance.yahoo.com/quote/AAPL",
+        source_anchor="yfinance-data",
+        excerpt="AAPL recent news from Yahoo Finance.",
+        published_at=None,
+        retrieved_at=NOW,
+        source_tier="trusted_secondary",
+        verification="supporting",
+        attributes={"provider": "yfinance", "analysis_skill": "yfinance-data"},
+    )
+    return ApprovedEvidenceRecord(
+        company_id=company_id,
+        candidate=candidate,
+        source_text=json.dumps(
+            {
+                "provider": "Yahoo Finance via yfinance",
+                "retrieved_at": NOW.isoformat(),
+                "data": {
+                    "quote": {"currentPrice": 200, "currency": "USD"},
+                    "recent_news": recent_news,
+                },
+            }
+        ),
+    )
 
 
 @dataclass

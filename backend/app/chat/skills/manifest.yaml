@@ -51,7 +51,7 @@ skills:
     required_evidence_fields: [bid_ask, price_history, volume_history]
     output_contract: [spread, dollar volume, turnover, Amihud, market impact]
   yfinance-data:
-    trigger_hints: [quote, price history, dividend, options chain, yfinance, 股价, 雅虎数据]
+    trigger_hints: [quote, price history, latest news, recent news, dividend, options chain, yfinance, 股价, 最新新闻, 近期新闻, 雅虎数据]
     required_providers: [yahoo]
     required_evidence_fields: [retrieval_time, currency]
     output_contract: [ticker, units, observation period, realized volatility, Bull/Base/Bear ranges, provider limitations]

@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 
 from app.core.errors import DomainError
 from app.filings.mapper import ANNUAL_FILING_FORMS
-from app.filings.service import download_latest_annual_filing
+from app.filings.service import download_latest_filing_evidence
 from app.jobs._filing_index import FilingIndexer
 from app.jobs.errors import PipelineStepError
 from app.jobs.state import has_reached, next_state
@@ -59,7 +59,7 @@ class CompanyIntelligencePipeline:
     async def download(self, job_id: UUID) -> None:
         async def operation(job: IngestionJob) -> None:
             company = self._company(job)
-            await download_latest_annual_filing(
+            await download_latest_filing_evidence(
                 self._session,
                 company,
                 self._sec,

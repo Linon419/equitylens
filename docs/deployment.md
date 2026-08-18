@@ -58,7 +58,7 @@ reports completion.
 | `SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS` | Per-stage model timeout in seconds; default `120` |
 | `SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS` | Graph model output ceiling; default `6000` |
 | `GRAPH_ARTIFACT_PREFIX` | Private object-storage key namespace |
-| `CHAT_GUEST_DAILY_LIMIT` | Independent guest messages per UTC day; default `2` |
+| `CHAT_GUEST_DAILY_LIMIT` | Independent guest messages per UTC day; default `10` |
 | `CHAT_USER_DAILY_LIMIT` | Independent authenticated messages per UTC day; default `10` |
 | `CHAT_GUEST_RETENTION_DAYS` | Guest conversation lifecycle; default `7` |
 | `CHAT_MAX_MESSAGE_CHARS` | Maximum user-message size |
@@ -213,7 +213,8 @@ uploaded to the private `database-backups/` prefix for 30-day offsite retention.
 
 ## Durable research artifacts
 
-The current 10-K HTML path compresses and stores the source bytes in PostgreSQL
+The SEC filing path compresses and stores annual-report, quarterly-report,
+current-report, and earnings-release source bytes in PostgreSQL
 `filing_artifact.compressed_body`, together with size and SHA-256 metadata.
 Pipeline steps rely on database state and durable source bytes. Vercel function
 temporary files carry no application state.
@@ -225,10 +226,13 @@ references. Schema and prompt version changes create distinct cache identities.
 
 Alembic revision `20260714_0005` creates the chat conversation, message,
 citation, quota, filing-chunk, and web-source tables. PostgreSQL applies a GIN
-full-text index and pgvector HNSW index to filing chunks. Re-indexing replaces a
-filing's chunk set idempotently. Chat indexing selects the latest supported SEC
-annual filing (`10-K` or `20-F`) and downloads it on demand when the filing is
-not already stored.
+full-text index and pgvector HNSW index to filing chunks. Re-indexing replaces
+each filing's chunk set idempotently. Chat indexing uses the latest supported
+annual filing (`10-K` or `20-F`) as its baseline, then adds post-annual `10-Q`
+filings and a bounded set of material `8-K`/`6-K` reports. For an `8-K` with
+Item 2.02, the worker resolves and stores the latest available Exhibit 99.1.
+The company page checks this bundle in the background and queues a zero-quota
+index job when SEC publishes a new selected filing.
 
 Agent-selected web evidence is compressed and content-addressed beneath the
 private `chat-web/` object-storage prefix. Public citations expose the source

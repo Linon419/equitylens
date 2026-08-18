@@ -222,7 +222,9 @@ _CHINESE_SEARCH_TERMS = (
     ("产品", "products"),
     ("最新", "latest"),
     ("近期", "recent"),
+    ("最近", "recent"),
     ("当前", "current"),
+    ("消息", "news"),
 )
 
 

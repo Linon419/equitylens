@@ -623,7 +623,7 @@ async def test_existing_source_version_links_snapshot_without_agent_rework(
 
 
 @pytest.mark.asyncio
-async def test_enrichment_localization_failure_keeps_preview_retryable(
+async def test_enrichment_failure_finalizes_readable_preview(
     session: Session,
     company: Company,
     pipeline_harness: PipelineHarness,
@@ -634,25 +634,21 @@ async def test_enrichment_localization_failure_keeps_preview_retryable(
         retryable=True,
     )
 
-    with pytest.raises(SupplyChainAgentError):
-        await pipeline_harness.pipeline.run(job.id)
+    result = await pipeline_harness.pipeline.run(job.id)
 
     session.refresh(job)
     assert job.state == "completed"
     assert job.current_step == "completed"
     assert pipeline_harness.quota.lease_for_job(job.id).state == "consumed"
-    pending = pipeline_harness.repository.inner.load_public(job.graph_snapshot_id)
-    assert pending.snapshot.content_en["enrichment_status"] == "pending"
-
-    pipeline_harness.agent.localization_error = None
-    result = await pipeline_harness.pipeline.run(job.id)
-
     assert result.status == "insufficient_evidence"
     assert result.content_en["enrichment_status"] == "complete"
+    assert result.content_zh["enrichment_status"] == "complete"
+    assert "BACKGROUND_VERIFICATION_FAILED" in result.content_en["reason_codes"]
+    assert result.verified_at is None
     assert pipeline_harness.calls.count("extract_graph") == 1
     assert pipeline_harness.calls.count("resolve_draft") == 1
     assert pipeline_harness.calls.count("verify_graph") == 1
-    assert pipeline_harness.calls.count("localize_graph") == 2
+    assert pipeline_harness.calls.count("localize_graph") == 1
     assert pipeline_harness.quota.lease_for_job(job.id).state == "consumed"
 
 

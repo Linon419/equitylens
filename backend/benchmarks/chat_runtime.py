@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gc
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from time import perf_counter_ns
+from time import perf_counter_ns, process_time_ns
 from typing import Any
 from uuid import uuid4
 
@@ -215,7 +216,11 @@ async def benchmark_orchestrator(*, samples: int = 500) -> BenchmarkResult:
 
 
 async def benchmark_pydantic_runtime(*, samples: int = 100) -> BenchmarkResult:
-    """Measure the real PydanticAI request/validation path with local transport."""
+    """Measure CPU overhead for the PydanticAI path with local transport.
+
+    CPU time keeps this framework benchmark independent of scheduler contention;
+    provider/network latency is measured separately in production telemetry.
+    """
     answer_payload = {
         "direct_conclusion": {
             "text": (
@@ -258,28 +263,35 @@ async def benchmark_pydantic_runtime(*, samples: int = 100) -> BenchmarkResult:
         duration_ms=0,
         status="completed",
     )
+
+    async def run_iteration() -> None:
+        route = await router.route(
+            question="How attractive is it?",
+            company_name="Apple Inc.",
+            symbol="AAPL",
+            locale="en-US",
+            history=["user: Discuss valuation"],
+        )
+        await answer.create_plan(
+            route.resolved_question or "Assess Apple valuation",
+            evidence,
+            locale="en-US",
+            history=["user: Discuss valuation"],
+            analysis_skills=route.analysis_skills,
+            skill_executions=(execution,),
+        )
+
+    for _ in range(10):
+        await run_iteration()
+    gc.collect()
     durations: list[float] = []
     metrics = RuntimeMetrics()
     begin_runtime_metrics(metrics)
     try:
         for _ in range(samples):
-            started = perf_counter_ns()
-            route = await router.route(
-                question="How attractive is it?",
-                company_name="Apple Inc.",
-                symbol="AAPL",
-                locale="en-US",
-                history=["user: Discuss valuation"],
-            )
-            await answer.create_plan(
-                route.resolved_question or "Assess Apple valuation",
-                evidence,
-                locale="en-US",
-                history=["user: Discuss valuation"],
-                analysis_skills=route.analysis_skills,
-                skill_executions=(execution,),
-            )
-            durations.append(_elapsed_ms(started))
+            started = process_time_ns()
+            await run_iteration()
+            durations.append(_elapsed_cpu_ms(started))
     finally:
         end_runtime_metrics()
     durations.sort()
@@ -298,6 +310,10 @@ async def benchmark_pydantic_runtime(*, samples: int = 100) -> BenchmarkResult:
 
 def _elapsed_ms(started: int) -> float:
     return (perf_counter_ns() - started) / 1_000_000
+
+
+def _elapsed_cpu_ms(started: int) -> float:
+    return (process_time_ns() - started) / 1_000_000
 
 
 def _percentile(values: list[float], percentile: float) -> float:

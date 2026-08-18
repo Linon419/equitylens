@@ -23,7 +23,7 @@ export default async function Dashboard({
           <p className="research-dashboard__description">{copy.description}</p>
           <p className="research-dashboard__coverage">{copy.coverage}</p>
         </div>
-        <div className="research-dashboard__search reveal reveal--two">
+        <div className="research-dashboard__search reveal reveal--two" id="company-index">
           <span className="research-dashboard__folio">Company index / 001</span>
           <CompanySearch copy={copy.search} locale={lang} />
           <div className="research-dashboard__search-meta" aria-hidden="true">

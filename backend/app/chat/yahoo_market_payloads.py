@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.market_analysis_skills import MarketAnalysisSkill, requires_recent_news
 from app.chat.yahoo_market_data import (
     BALANCE_ROWS,
     CASH_FLOW_ROWS,
@@ -14,6 +14,7 @@ from app.chat.yahoo_market_data import (
     json_safe,
     quote_payload,
     read,
+    recent_news,
     statement,
     table,
 )
@@ -67,7 +68,11 @@ def build_skill_payload(
         )
     if skill == "stock-liquidity":
         return liquidity_payload(ticker, quote)
-    return _general_yahoo_payload(ticker, quote)
+    return _general_yahoo_payload(
+        ticker,
+        quote,
+        include_news=requires_recent_news(question),
+    )
 
 
 def _valuation_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]:
@@ -114,6 +119,7 @@ def _earnings_recap_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any
             read(ticker, "quarterly_cashflow"), CASH_FLOW_ROWS
         ),
         "recent_price_history": history_rows(history(ticker, period="3mo"), limit=70),
+        "recent_news": recent_news(read(ticker, "news", [])),
     }
 
 
@@ -141,9 +147,14 @@ def _saas_payload(quote: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _general_yahoo_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]:
+def _general_yahoo_payload(
+    ticker: Any,
+    quote: dict[str, Any],
+    *,
+    include_news: bool,
+) -> dict[str, Any]:
     recent_history = history(ticker, period="3mo")
-    return {
+    payload = {
         "quote": quote,
         "recent_price_history": history_rows(recent_history, limit=70),
         "short_horizon_scenario": _short_horizon_scenario(recent_history, quote),
@@ -152,6 +163,9 @@ def _general_yahoo_payload(ticker: Any, quote: dict[str, Any]) -> dict[str, Any]
         "annual_balance_sheet": statement(read(ticker, "balance_sheet"), BALANCE_ROWS),
         "actions": table(read(ticker, "actions"), limit=12),
     }
+    if include_news:
+        payload["recent_news"] = recent_news(read(ticker, "news", []))
+    return payload
 
 
 def _short_horizon_scenario(frame: Any, quote: dict[str, Any]) -> dict[str, Any]:

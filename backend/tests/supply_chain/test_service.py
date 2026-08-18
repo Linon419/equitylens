@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlmodel import Session, select
@@ -9,9 +9,11 @@ from app.models.job_model import IngestionJob
 from app.models.supply_chain_model import SupplyChainGraphSnapshot
 from app.quota.identity import RequestPrincipal
 from app.quota.repository import InMemoryQuotaRepository
+from app.supply_chain._pipeline_stages import fallback_localization
 from app.supply_chain.repository import (
     CreateWorkingSnapshotCommand,
     PublishGraphCommand,
+    PublishPreviewCommand,
     SqlSupplyChainGraphRepository,
 )
 from app.supply_chain.schemas import (
@@ -163,6 +165,57 @@ def test_active_refresh_is_returned_with_previous_snapshot(
     assert graph.refresh_job is not None
     assert graph.refresh_job.id == job.id
     assert graph.snapshot.status == "completed"
+
+
+def test_stale_pending_preview_is_finalized_on_read(
+    session: Session,
+    company: Company,
+    source_documents: list[OfficialSourceDocument],
+    accepted_graph: AcceptedGraph,
+) -> None:
+    repository = SqlSupplyChainGraphRepository(session)
+    working = repository.create_working_snapshot(
+        working_command(company, source_documents)
+    )
+    preview_graph = accepted_graph.model_copy(
+        update={
+            "status": "insufficient_evidence",
+            "public_edges": [],
+            "potential_edges": [
+                edge.model_copy(update={"evidence_status": "potential"})
+                for edge in [
+                    *accepted_graph.public_edges,
+                    *accepted_graph.potential_edges,
+                ]
+            ],
+        }
+    )
+    preview = repository.publish_preview(
+        PublishPreviewCommand(
+            snapshot_id=working.id,
+            graph=preview_graph,
+            localization=fallback_localization(preview_graph),
+            now=NOW - timedelta(minutes=16),
+        )
+    )
+    service = SupplyChainGraphService(
+        session=session,
+        repository=repository,
+        quota_repository=InMemoryQuotaRepository(),
+        now=NOW,
+    )
+
+    graph = service.get_current(
+        company=company,
+        principal=GUEST,
+        locale="en",
+        evidence={"verified", "potential"},
+    )
+
+    session.refresh(preview)
+    assert graph.snapshot.enrichment_status == "complete"
+    assert preview.content_en["enrichment_status"] == "complete"
+    assert "BACKGROUND_VERIFICATION_TIMED_OUT" in preview.content_en["reason_codes"]
 
 
 @pytest.mark.parametrize(

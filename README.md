@@ -72,7 +72,7 @@ reviewable without spending model or search credits.
 | Public bilingual dashboard and company search | Available |
 | Current price, market cap, EPS, trailing P/E, and forward P/E | Available |
 | Four fiscal years plus TTM from SEC Company Facts | Available |
-| Automated 10-K retrieval and durable analysis jobs | Available |
+| Automated annual and post-annual SEC filing retrieval | Available |
 | AI-generated supply-chain graph with verified and potential edges | Available |
 | Relationship evidence drawers with official-source excerpts | Available |
 | Guest ten/day and authenticated ten/day Agent quotas | Available |
@@ -139,11 +139,13 @@ permits two accepted graph jobs per UTC day when devoted to graph research;
 company intelligence uses the same pool. Active jobs and cached snapshots reuse
 the existing result at zero quota cost.
 
-Citation-backed company research chat combines the latest indexed annual filing
-(`10-K` for domestic issuers or `20-F` for foreign private issuers),
-structured company context, and bounded Agent-selected web evidence. Hybrid
-full-text and vector retrieval keeps filing citations grounded in exact
-excerpts, and the answer streams through the same-origin BFF. Guests receive
+Citation-backed company research chat combines an annual filing baseline
+(`10-K` for domestic issuers or `20-F` for foreign private issuers), up to three
+post-annual `10-Q` filings, up to four material `8-K`/`6-K` updates, the latest
+available earnings-release exhibit, structured company context, and bounded
+Agent-selected web evidence. Hybrid full-text and vector retrieval searches the
+filing bundle with one query embedding and keeps citations grounded in exact
+excerpts. The answer streams through the same-origin BFF. Guests receive
 two chat messages per UTC day. Authenticated users receive ten chat messages per UTC day,
 and guest conversations are retained for seven days. This message
 quota is independent from the Agent job quota; filing-index preparation costs
@@ -495,9 +497,10 @@ preserve key assumptions and implementation sequences for later review.
 The complete source-by-source policy is recorded in
 [`DATA_SOURCES.md`](DATA_SOURCES.md).
 
-- SEC EDGAR supplies company identity, 10-K source documents, and XBRL Company
-  Facts. Set `SEC_USER_AGENT` to an application name and monitored contact email,
-  and respect the SEC's published automated-access policy.
+- SEC EDGAR supplies company identity, annual and incremental filing documents,
+  earnings-release exhibits, and XBRL Company Facts. Set `SEC_USER_AGENT` to an
+  application name and monitored contact email, and respect the SEC's published
+  automated-access policy.
 - `MARKET_DATA_PROVIDER=synthetic` is the judge-safe profile. It serves
   deterministic fabricated quotes from repository code, labels every snapshot
   `synthetic-evaluation-v1`, and disables direct Yahoo market-analysis

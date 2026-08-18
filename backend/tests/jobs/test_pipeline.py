@@ -135,14 +135,14 @@ async def test_pipeline_runs_in_order_and_reuses_completed_steps(
     job_session.refresh(job)
     assert job.state == "completed"
     assert job.snapshot_id is not None
-    assert sec.download_calls == 1
+    assert sec.download_calls == 2
     assert generator.generate_calls == 1
     assert generator.verify_calls == 1
     assert generator.locales == ["en", "zh"]
 
 
 @pytest.mark.asyncio
-async def test_pipeline_downloads_foreign_issuer_annual_filing(
+async def test_pipeline_downloads_foreign_issuer_annual_and_current_filings(
     job_session: Session,
 ) -> None:
     company = Company(
@@ -175,10 +175,10 @@ async def test_pipeline_downloads_foreign_issuer_annual_filing(
 
     await pipeline.download(job.id)
 
-    filing = job_session.exec(
+    filings = list(job_session.exec(
         select(Filing).where(Filing.company_id == company.id)
-    ).one()
-    assert filing.form == "20-F"
+    ).all())
+    assert {filing.form for filing in filings} == {"20-F", "8-K"}
 
     job_session.add(
         Filing(

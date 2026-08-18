@@ -212,7 +212,7 @@ async def test_tavily_translates_chinese_questions_into_english_queries() -> Non
             api_key="tvly-test",
             model_id="deepseek-research",
         ).search(
-            question="这家公司的营收、利润和产业链风险怎么样？",
+            question="这家公司最近的营收、利润、产业链新闻和风险怎么样？",
             company_name="Apple Inc.",
             symbol="AAPL",
             internal_coverage="partial",
@@ -223,6 +223,8 @@ async def test_tavily_translates_chinese_questions_into_english_queries() -> Non
     assert "revenue" in query
     assert "profit" in query
     assert "supply chain" in query
+    assert "recent" in query
+    assert "news" in query
     assert re.search(r"[\u3400-\u9fff]", query) is None
 
 

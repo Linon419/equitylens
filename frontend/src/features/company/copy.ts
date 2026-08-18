@@ -18,6 +18,7 @@ export const companyPageCopy = {
     chat: {
       eyebrow: "Company research Agent",
       title: "Ask EquityLens",
+      launcher: "Open research Agent",
       you: "You",
       agent: "EquityLens",
       sentAt: "Sent at",
@@ -133,8 +134,8 @@ export const companyPageCopy = {
         },
         resources: {
           intelligence: "Company context synthesis",
-          filingText: "Latest annual filing text",
-          filingIndex: "Annual filing search index",
+          filingText: "Annual and recent filing text",
+          filingIndex: "Company filing evidence index",
           graph: "Supply-chain graph",
           web: "Current web evidence",
         },
@@ -286,6 +287,15 @@ export const companyPageCopy = {
       underlying: "Underlying filing",
       confidence: "Overall confidence",
     },
+    footer: {
+      eyebrow: "EquityLens / Company research",
+      description: "SEC filings, market context, and cited supply-chain evidence in one working view.",
+      companySearch: "Search companies",
+      dashboard: "Research desk",
+      sourceNote: "Evidence is sourced from official filings and market data providers.",
+      disclaimer: "Research support only. Verify primary sources before investing.",
+      copyright: "© 2026 EquityLens",
+    },
   },
   zh: {
     loading: "正在载入公司研究…",
@@ -306,6 +316,7 @@ export const companyPageCopy = {
     chat: {
       eyebrow: "公司投研 Agent",
       title: "询问 EquityLens",
+      launcher: "打开研究 Agent",
       you: "你",
       agent: "EquityLens",
       sentAt: "发送于",
@@ -421,8 +432,8 @@ export const companyPageCopy = {
         },
         resources: {
           intelligence: "公司背景综合",
-          filingText: "最新年度报告正文",
-          filingIndex: "年度报告检索索引",
+          filingText: "年度报告与近期申报正文",
+          filingIndex: "公司申报证据索引",
           graph: "产业链图谱",
           web: "最新网页证据",
         },
@@ -568,6 +579,15 @@ export const companyPageCopy = {
       generated: "研究生成时间",
       underlying: "底层财报",
       confidence: "整体置信度",
+    },
+    footer: {
+      eyebrow: "EquityLens / 公司研究",
+      description: "把 SEC 财报、市场背景和带引用的产业链证据放在同一个工作视图中。",
+      companySearch: "搜索公司",
+      dashboard: "研究工作台",
+      sourceNote: "证据来自官方财报和市场数据提供方。",
+      disclaimer: "内容仅供研究参考。投资前请核验一手来源。",
+      copyright: "© 2026 EquityLens",
     },
   },
 } as const;

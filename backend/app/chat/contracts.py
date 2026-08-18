@@ -31,7 +31,8 @@ class FilingChunkRepository(Protocol):
         self,
         *,
         company_id: int,
-        filing_id: UUID,
+        filing_id: UUID | None = None,
+        filing_ids: tuple[UUID, ...] = (),
         query: str,
         limit: int,
     ) -> list["ChunkCandidate"]: ...
@@ -40,7 +41,8 @@ class FilingChunkRepository(Protocol):
         self,
         *,
         company_id: int,
-        filing_id: UUID,
+        filing_id: UUID | None = None,
+        filing_ids: tuple[UUID, ...] = (),
         embedding: list[float],
         limit: int,
     ) -> list["ChunkCandidate"]: ...

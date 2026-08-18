@@ -67,3 +67,44 @@ def test_parser_extracts_20_f_risk_and_business_sections() -> None:
     ]
     assert "regulation" in sections[0].text
     assert "commerce platforms" in sections[1].text
+
+
+def test_parser_extracts_quarterly_and_current_report_sections() -> None:
+    quarterly = parse_research_sections(
+        b"""
+        <h2>Item 2. Management's Discussion and Analysis</h2>
+        <p>Quarterly revenue increased by 12 percent.</p>
+        <h2>Item 3. Quantitative and Qualitative Disclosures</h2>
+        <p>Foreign exchange exposure increased.</p>
+        """,
+        form="10-Q",
+    )
+    current = parse_research_sections(
+        b"""
+        <h2>Item 2.02 Results of Operations and Financial Condition</h2>
+        <p>The company furnished its quarterly earnings release.</p>
+        <h2>Item 9.01 Financial Statements and Exhibits</h2>
+        <p>Exhibit 99.1 is incorporated here.</p>
+        """,
+        form="8-K",
+    )
+
+    assert [section.heading for section in quarterly] == [
+        "Item 2. Management's Discussion and Analysis",
+        "Item 3. Quantitative and Qualitative Disclosures",
+    ]
+    assert [section.heading for section in current] == [
+        "Item 2.02 Results of Operations and Financial Condition",
+        "Item 9.01 Financial Statements and Exhibits",
+    ]
+
+
+def test_parser_keeps_full_earnings_release_when_item_headings_are_absent() -> None:
+    sections = parse_research_sections(
+        b"<html><h1>Quarterly Results</h1><p>Revenue grew 15 percent.</p></html>",
+        form="8-K",
+    )
+
+    assert len(sections) == 1
+    assert sections[0].heading == "Current report or earnings release"
+    assert "Revenue grew 15 percent" in sections[0].text

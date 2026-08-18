@@ -67,6 +67,31 @@ class FakeTicker:
         self.recommendations_summary = pd.DataFrame()
         self.analyst_price_targets = {}
         self.options = ()
+        self.news_reads = 0
+        self._news = [
+            {
+                "content": {
+                    "title": "Apple announces a new product update",
+                    "summary": "Apple outlined new product capabilities.",
+                    "pubDate": "2026-07-15T08:00:00Z",
+                    "provider": {"displayName": "Reuters"},
+                    "canonicalUrl": {
+                        "url": "https://example.com/apple-product-update"
+                    },
+                }
+            },
+            {
+                "title": "Apple supplier expands capacity",
+                "publisher": "MarketWire",
+                "providerPublishTime": 1_768_435_200,
+                "link": "https://example.com/apple-supplier",
+            },
+        ]
+
+    @property
+    def news(self):
+        self.news_reads += 1
+        return self._news
 
     def history(self, **kwargs):
         del kwargs
@@ -150,6 +175,45 @@ async def test_yahoo_general_payload_includes_recent_price_history() -> None:
     assert '"Close"' in records[0].source_text
     assert '"short_horizon_scenario"' in records[0].source_text
     assert '"bull_range"' in records[0].source_text
+
+
+@pytest.mark.asyncio
+async def test_yahoo_news_payload_normalizes_recent_headlines_on_demand() -> None:
+    ticker = FakeTicker("AAPL")
+    provider = YahooMarketAnalysisProvider(lambda _symbol: ticker, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+
+    records = await provider.collect(
+        company=company,
+        question="苹果最近有什么新闻？",
+        skills=["yfinance-data"],
+    )
+
+    payload = records[0].source_text
+    assert ticker.news_reads == 1
+    assert '"recent_news"' in payload
+    assert '"publisher":"Reuters"' in payload
+    assert '"published_at":"2026-07-15T08:00:00+00:00"' in payload
+    assert '"url":"https://example.com/apple-product-update"' in payload
+    assert "Latest headline: Apple announces a new product update" in (
+        records[0].candidate.excerpt
+    )
+
+
+@pytest.mark.asyncio
+async def test_yahoo_general_payload_avoids_news_request_for_price_questions() -> None:
+    ticker = FakeTicker("AAPL")
+    provider = YahooMarketAnalysisProvider(lambda _symbol: ticker, now=lambda: NOW)
+    company = Company(id=1, symbol="AAPL", cik="0000320193", name="Apple Inc.")
+
+    records = await provider.collect(
+        company=company,
+        question="What is the current AAPL stock price?",
+        skills=["yfinance-data"],
+    )
+
+    assert ticker.news_reads == 0
+    assert '"recent_news"' not in records[0].source_text
 
 
 @pytest.mark.asyncio

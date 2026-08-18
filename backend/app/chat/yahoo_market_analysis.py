@@ -92,6 +92,14 @@ _EXCERPT_FIELDS: dict[
         ("Revenue", ("quote", "totalRevenue")),
         ("Free cash flow", ("quote", "freeCashflow")),
         ("Total debt", ("quote", "totalDebt")),
+        ("Latest headline", ("recent_news", 0, "title")),
+        ("Headline published", ("recent_news", 0, "published_at")),
+    ),
+    "earnings-recap": (
+        ("Current price", ("quote", "currentPrice")),
+        ("Currency", ("quote", "currency")),
+        ("Latest headline", ("recent_news", 0, "title")),
+        ("Headline published", ("recent_news", 0, "published_at")),
     ),
 }
 

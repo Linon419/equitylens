@@ -1,6 +1,7 @@
 import asyncio
 from uuid import UUID
 
+from loguru import logger
 from pydantic import BaseModel
 
 from app.core.errors import DomainError
@@ -269,33 +270,45 @@ class SupplyChainGraphPipeline:
             return snapshot
         if not self._is_pending(snapshot):
             raise DomainError("GRAPH_ENRICHMENT_NOT_PENDING", 409)
-        resolved = self._required_stage(snapshot, "resolved", GraphDraft)
-        _, sources = await self._sources(job, snapshot)
-        verification = await self._stages.enrichment_verification(
-            snapshot,
-            resolved,
-            sources,
-        )
-        graph = self._stages.accepted_graph(
-            snapshot,
-            resolved,
-            verification,
-            sources,
-            stage="enriched_accepted",
-        )
-        localization = await self._stages.localization(
-            snapshot,
-            graph,
-            stage="enriched_localization",
-        )
-        return self.services.repository.replace_pending(
-            PublishGraphCommand(
-                snapshot_id=snapshot.id,
-                graph=graph,
-                localization=localization,
-                now=self._lifecycle.now(),
+        try:
+            resolved = self._required_stage(snapshot, "resolved", GraphDraft)
+            _, sources = await self._sources(job, snapshot)
+            verification = await self._stages.enrichment_verification(
+                snapshot,
+                resolved,
+                sources,
             )
-        )
+            graph = self._stages.accepted_graph(
+                snapshot,
+                resolved,
+                verification,
+                sources,
+                stage="enriched_accepted",
+            )
+            localization = await self._stages.localization(
+                snapshot,
+                graph,
+                stage="enriched_localization",
+            )
+            return self.services.repository.replace_pending(
+                PublishGraphCommand(
+                    snapshot_id=snapshot.id,
+                    graph=graph,
+                    localization=localization,
+                    now=self._lifecycle.now(),
+                )
+            )
+        except Exception as error:
+            logger.warning(
+                "Graph enrichment finalized with preview: job_id={} error={}",
+                job_id,
+                type(error).__name__,
+            )
+            return self.services.repository.finalize_pending_preview(
+                snapshot.id,
+                now=self._lifecycle.now(),
+                reason_code="BACKGROUND_VERIFICATION_FAILED",
+            )
 
     async def localize(
         self,

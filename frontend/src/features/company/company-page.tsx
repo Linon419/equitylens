@@ -9,6 +9,8 @@ import {
 } from "react";
 
 import { useSession } from "@/components/session-provider";
+import { BrandMark } from "@/components/brand-mark";
+import { AgentLauncher } from "./agent-launcher";
 import { BusinessSummary } from "./business-summary";
 import { ChatWorkbench } from "./chat/chat-workbench";
 import { CitationPanel } from "./citation-panel";
@@ -147,11 +149,17 @@ export function CompanyPage({
         <h1>{copy.notFoundTitle}</h1>
         <p>{copy.notFoundDescription}</p>
         <a href={`/${locale}/dashboard`}>{copy.back}</a>
+        <CompanyFooter copy={copy.footer} locale={locale} />
       </main>
     );
   }
   if (!resources.company) {
-    return <main className="company-page-state">{copy.primaryUnavailable}</main>;
+    return (
+      <main className="company-page-state">
+        <p>{copy.primaryUnavailable}</p>
+        <CompanyFooter copy={copy.footer} locale={locale} />
+      </main>
+    );
   }
 
   const intelligence = resources.intelligence;
@@ -232,6 +240,7 @@ export function CompanyPage({
           onClose={() => setSelectedCitation(null)}
         />
       ) : null}
+      <CompanyFooter copy={copy.footer} locale={locale} />
       </div>
       <ChatWorkbench
         authenticated={Boolean(user)}
@@ -245,6 +254,9 @@ export function CompanyPage({
         evidencePreparation={evidencePreparation}
         symbol={symbol}
       />
+      {!chatOpen ? (
+        <AgentLauncher copy={copy.chat} onOpen={() => setChatOverride(true)} />
+      ) : null}
     </main>
   );
 }
@@ -301,8 +313,41 @@ function CompanyLoadingShell({
             </article>
           ))}
         </section>
+        <CompanyFooter copy={copy.footer} locale={locale} />
       </div>
     </main>
+  );
+}
+
+function CompanyFooter({
+  copy,
+  locale,
+}: {
+  copy: CompanyPageCopy["footer"];
+  locale: Locale;
+}) {
+  return (
+    <footer aria-label={copy.eyebrow} className="company-footer">
+      <div className="company-footer__inner">
+        <div className="company-footer__brand">
+          <a className="company-footer__wordmark" href={`/${locale}/dashboard`}>
+            <BrandMark className="company-footer__mark" />
+            <span>EquityLens</span>
+          </a>
+          <p>{copy.eyebrow}</p>
+          <small>{copy.description}</small>
+        </div>
+        <div className="company-footer__evidence">
+          <span>{copy.sourceNote}</span>
+          <span>{copy.disclaimer}</span>
+        </div>
+        <nav aria-label={copy.eyebrow} className="company-footer__nav">
+          <a href={`/${locale}/dashboard#company-index`}>{copy.companySearch}</a>
+          <a href={`/${locale}/dashboard`}>{copy.dashboard}</a>
+          <small>{copy.copyright}</small>
+        </nav>
+      </div>
+    </footer>
   );
 }
 

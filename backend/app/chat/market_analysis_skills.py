@@ -56,15 +56,36 @@ _INFERENCE_TRIGGERS: tuple[tuple[MarketAnalysisSkill, tuple[str, ...]], ...] = (
         "yfinance-data",
         (
             "yfinance",
+            "latest news",
+            "recent news",
+            "company news",
+            "news",
             "dividend history",
             "options chain",
             "current share price",
             "current stock price",
             "当前股价",
             "现在股价",
+            "最新新闻",
+            "近期新闻",
+            "最新消息",
+            "最近消息",
+            "新闻",
             "雅虎数据",
         ),
     ),
+)
+
+_NEWS_MARKERS = (
+    "latest news",
+    "recent news",
+    "company news",
+    "news",
+    "最新新闻",
+    "近期新闻",
+    "最新消息",
+    "最近消息",
+    "新闻",
 )
 
 _PRICE_MARKERS = (
@@ -147,3 +168,8 @@ def requires_short_horizon_price_scenario(question: str) -> bool:
         for marker in (*_SHORT_HORIZON_MARKERS, *_PRICE_SCENARIO_MARKERS)
     )
     return price_question and scenario_question
+
+
+def requires_recent_news(question: str) -> bool:
+    normalized = question.casefold()
+    return any(marker in normalized for marker in _NEWS_MARKERS)

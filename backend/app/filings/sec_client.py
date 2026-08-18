@@ -1,6 +1,8 @@
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
+from bs4 import BeautifulSoup
 
 from app.companies.service import normalize_symbol
 from app.core.errors import DomainError
@@ -11,6 +13,7 @@ COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 DEFAULT_MAX_JSON_BYTES = 25 * 1024 * 1024
 DEFAULT_MAX_FILING_BYTES = 15 * 1024 * 1024
+_MAX_FILING_INDEX_BYTES = 2 * 1024 * 1024
 
 
 class SecClient:
@@ -69,16 +72,43 @@ class SecClient:
             max_bytes=min(self._max_filing_bytes, max_bytes),
         )
 
+    async def download_earnings_release(
+        self,
+        filing: FilingReference,
+        *,
+        max_bytes: int,
+    ) -> FilingContent:
+        index_url = _filing_index_url(filing)
+        index = await self._download_url(
+            index_url,
+            max_bytes=min(self._max_filing_bytes, _MAX_FILING_INDEX_BYTES),
+        )
+        exhibit_url = _earnings_exhibit_url(index.body, index_url)
+        if exhibit_url is None:
+            return await self.download_official_filing(filing, max_bytes=max_bytes)
+        return await self._download_url(
+            exhibit_url,
+            max_bytes=min(self._max_filing_bytes, max_bytes),
+        )
+
     async def _download_filing(
         self,
         filing: FilingReference,
         *,
         max_bytes: int,
     ) -> FilingContent:
+        return await self._download_url(filing.source_url, max_bytes=max_bytes)
+
+    async def _download_url(
+        self,
+        url: str,
+        *,
+        max_bytes: int,
+    ) -> FilingContent:
         try:
             async with self._client.stream(
                 "GET",
-                filing.source_url,
+                url,
                 headers={"User-Agent": self._user_agent},
             ) as response:
                 _raise_for_sec_status(response)
@@ -177,3 +207,42 @@ def _raise_for_sec_status(response: httpx.Response) -> None:
             502,
             {"retryable": False},
         )
+
+
+def _filing_index_url(filing: FilingReference) -> str:
+    base_url = filing.source_url.rsplit("/", 1)[0] + "/"
+    return urljoin(base_url, f"{filing.accession_number}-index.html")
+
+
+def _earnings_exhibit_url(body: bytes, index_url: str) -> str | None:
+    soup = BeautifulSoup(body, "html.parser")
+    fallback: str | None = None
+    for row in soup.select("table.tableFile tr"):
+        cells = [
+            " ".join(cell.get_text(" ", strip=True).split())
+            for cell in row.find_all("td")
+        ]
+        anchor = row.find("a", href=True)
+        if anchor is None or not cells:
+            continue
+        row_text = " ".join(cells).casefold()
+        candidate = urljoin(index_url, str(anchor["href"]))
+        if not _is_sec_archive_url(candidate):
+            continue
+        if "ex-99.1" in row_text:
+            return candidate
+        if fallback is None and any(
+            marker in row_text
+            for marker in ("earnings release", "press release", "results of operations")
+        ):
+            fallback = candidate
+    return fallback
+
+
+def _is_sec_archive_url(value: str) -> bool:
+    parsed = urlsplit(value)
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname in {"www.sec.gov", "sec.gov"}
+        and parsed.path.startswith("/Archives/edgar/data/")
+    )

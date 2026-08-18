@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
@@ -146,6 +147,14 @@ class SupplyChainGraphRepository(Protocol):
     def replace_pending(
         self,
         command: PublishGraphCommand,
+    ) -> SupplyChainGraphSnapshot: ...
+
+    def finalize_pending_preview(
+        self,
+        snapshot_id: UUID,
+        *,
+        now: datetime,
+        reason_code: str,
     ) -> SupplyChainGraphSnapshot: ...
 
     def load_public(self, snapshot_id: UUID) -> PersistedGraph: ...

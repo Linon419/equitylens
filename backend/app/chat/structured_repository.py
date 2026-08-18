@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import case, func, or_
 from sqlmodel import Session, select
 
+from app.filings.evidence import filing_evidence_set
 from app.filings.mapper import ANNUAL_FILING_FORMS
 from app.financials.mapper import METRIC_ORDER
 from app.models.chat_model import FilingChunk
@@ -135,6 +136,9 @@ class SqlStructuredContextRepository:
                 Filing.id.desc(),
             )
         ).first()
+
+    def evidence_filings(self, company_id: int) -> list[Filing]:
+        return filing_evidence_set(self._session, company_id)
 
     def filing_by_accession(
         self,

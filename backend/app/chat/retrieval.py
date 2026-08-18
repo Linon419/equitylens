@@ -335,12 +335,14 @@ class SqlFilingChunkRepository:
         self,
         *,
         company_id: int,
-        filing_id: UUID,
+        filing_id: UUID | None = None,
+        filing_ids: tuple[UUID, ...] = (),
         query: str,
         limit: int,
     ) -> list[ChunkCandidate]:
         normalized_query = query.strip()
         _validate_candidate_request(company_id, normalized_query, limit)
+        scope = _filing_scope(filing_id, filing_ids)
         language = literal_column("'english'")
         document = func.to_tsvector(language, FilingChunk.text)
         search_query = func.plainto_tsquery(language, normalized_query)
@@ -357,7 +359,7 @@ class SqlFilingChunkRepository:
             .join(Filing, Filing.id == FilingChunk.filing_id)
             .where(
                 FilingChunk.company_id == company_id,
-                FilingChunk.filing_id == filing_id,
+                FilingChunk.filing_id.in_(scope),
                 document.op("@@")(search_query),
             )
             .order_by(rank.desc(), FilingChunk.id)
@@ -372,12 +374,14 @@ class SqlFilingChunkRepository:
         self,
         *,
         company_id: int,
-        filing_id: UUID,
+        filing_id: UUID | None = None,
+        filing_ids: tuple[UUID, ...] = (),
         embedding: list[float],
         limit: int,
     ) -> list[ChunkCandidate]:
         _validate_candidate_request(company_id, "vector", limit)
         _validate_embedding(embedding, self._embedding_dimensions)
+        scope = _filing_scope(filing_id, filing_ids)
         distance = FilingChunk.embedding.cosine_distance(embedding)
         similarity = (1 - distance).label("channel_score")
         statement = (
@@ -392,7 +396,7 @@ class SqlFilingChunkRepository:
             .join(Filing, Filing.id == FilingChunk.filing_id)
             .where(
                 FilingChunk.company_id == company_id,
-                FilingChunk.filing_id == filing_id,
+                FilingChunk.filing_id.in_(scope),
             )
             .order_by(distance, FilingChunk.id)
         )
@@ -432,25 +436,30 @@ class HybridFilingRetriever:
         request: RewriteRequest,
         *,
         company_id: int,
-        filing_id: UUID,
+        filing_id: UUID | None = None,
+        filing_ids: tuple[UUID, ...] = (),
     ) -> FilingRetrievalResult:
+        scope = _filing_scope(filing_id, filing_ids)
         rewrite = await self._rewriter.rewrite(request)
         validate_query_rewrite(request, rewrite)
         embedding = await self._embeddings.embed_query(
             rewrite.filing_query_en
         )
         _validate_embedding(embedding, self._embeddings.dimensions)
+        filing_arguments = (
+            {"filing_id": scope[0]} if len(scope) == 1 else {"filing_ids": scope}
+        )
         full_text = self._repository.full_text_candidates(
             company_id=company_id,
-            filing_id=filing_id,
             query=rewrite.filing_query_en,
             limit=self._candidate_limit,
+            **filing_arguments,
         )
         vector = self._repository.vector_candidates(
             company_id=company_id,
-            filing_id=filing_id,
             embedding=embedding,
             limit=self._candidate_limit,
+            **filing_arguments,
         )
         fused = reciprocal_rank_fusion(full_text, vector, k=self._rrf_k)
         selected = select_chunks(
@@ -464,6 +473,19 @@ class HybridFilingRetriever:
             chunks=[item.chunk for item in selected],
             ranked_chunks=selected,
         )
+
+
+def _filing_scope(
+    filing_id: UUID | None,
+    filing_ids: tuple[UUID, ...],
+) -> tuple[UUID, ...]:
+    values = [*filing_ids]
+    if filing_id is not None:
+        values.append(filing_id)
+    scope = tuple(dict.fromkeys(values))
+    if not scope:
+        raise ValueError("at least one filing is required")
+    return scope
 
 
 def _candidate_from_row(row: Any) -> ChunkCandidate:

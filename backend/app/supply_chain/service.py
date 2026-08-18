@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session, select
 
@@ -6,6 +6,7 @@ from app.core.errors import DomainError
 from app.jobs.schemas import JobPublic
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
+from app.models.supply_chain_model import SupplyChainGraphSnapshot
 from app.quota.identity import RequestPrincipal
 from app.quota.repository import QuotaRepository
 from app.quota.service import get_quota
@@ -14,6 +15,7 @@ from app.supply_chain.repository import SqlSupplyChainGraphRepository
 from app.supply_chain.schemas import PublicSupplyChainGraph
 
 _ACTIVE_TERMINAL_STATES = {"completed", "failed"}
+_STALE_PREVIEW_AGE = timedelta(minutes=15)
 
 
 class SupplyChainGraphService:
@@ -56,8 +58,14 @@ class SupplyChainGraphService:
         snapshot = self._repository.latest_public(company.id)
         if snapshot is None:
             raise DomainError("GRAPH_NOT_FOUND", 404)
-        persisted = self._repository.load_public(snapshot.id)
         current_time = _as_utc(self._now or datetime.now(UTC))
+        if _is_stale_preview(snapshot, current_time):
+            snapshot = self._repository.finalize_pending_preview(
+                snapshot.id,
+                now=current_time,
+                reason_code="BACKGROUND_VERIFICATION_TIMED_OUT",
+            )
+        persisted = self._repository.load_public(snapshot.id)
         quota = get_quota(
             self._quota_repository,
             principal,
@@ -93,3 +101,16 @@ def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _is_stale_preview(
+    snapshot: SupplyChainGraphSnapshot,
+    now: datetime,
+) -> bool:
+    completed_at = snapshot.completed_at
+    return bool(
+        snapshot.content_en.get("enrichment_status") == "pending"
+        and snapshot.content_zh.get("enrichment_status") == "pending"
+        and completed_at is not None
+        and now - _as_utc(completed_at) >= _STALE_PREVIEW_AGE
+    )

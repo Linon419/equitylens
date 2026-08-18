@@ -190,6 +190,39 @@ async def test_indexing_uses_a_newer_20_f(chat_session) -> None:
 
 
 @pytest.mark.asyncio
+async def test_indexing_batches_annual_and_incremental_filings(chat_session) -> None:
+    annual = add_filing(
+        chat_session,
+        accession="0000320193-25-000001",
+        filed_at=date(2025, 10, 31),
+        sections=[("Business", token_text(8))],
+    )
+    quarterly = add_filing(
+        chat_session,
+        accession="0000320193-26-000002",
+        filed_at=date(2026, 5, 1),
+        form="10-Q",
+        sections=[("Management discussion", token_text(8))],
+    )
+    current = add_filing(
+        chat_session,
+        accession="0000320193-26-000003",
+        filed_at=date(2026, 5, 10),
+        form="8-K",
+        sections=[("Earnings release", token_text(8))],
+    )
+    embeddings = FakeEmbeddingProvider()
+
+    result = await service(chat_session, embeddings).index_latest(company_id=1)
+    rows = list(chat_session.exec(select(FilingChunk)).all())
+
+    assert result.filing_id == annual.id
+    assert result.indexed_sections == 3
+    assert {row.filing_id for row in rows} == {annual.id, quarterly.id, current.id}
+    assert len(embeddings.batches) == 1
+
+
+@pytest.mark.asyncio
 async def test_changed_section_replaces_only_its_versioned_chunks(chat_session) -> None:
     filing = add_filing(
         chat_session,

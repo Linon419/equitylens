@@ -59,6 +59,7 @@ async def test_orchestrator_meets_absolute_and_relative_performance_gates() -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.no_cover
 async def test_real_pydantic_runtime_meets_local_performance_gates() -> None:
     current = await benchmark_pydantic_runtime(samples=50)
 

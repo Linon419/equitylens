@@ -1,8 +1,9 @@
 import asyncio
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -10,7 +11,7 @@ from loguru import logger
 
 from app.chat.contracts import MarketAnalysisProvider
 from app.chat.intents import RetrievalStrategy
-from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.market_analysis_skills import MarketAnalysisSkill, requires_recent_news
 from app.chat.orchestrator import PreparedAnswerEvidence
 from app.chat.retrieval import HybridFilingRetriever, RewriteRequest
 from app.chat.runtime_metrics import record_provider_call
@@ -147,7 +148,8 @@ class CompanyResearchEvidencePipeline:
         ]
         market_gaps: list[str] = []
         selected_skills = analysis_skills or []
-        filing = self._repository.latest_filing(company.id)
+        filings = _evidence_filings(self._repository, company.id)
+        filing = filings[0] if filings else None
         market_task = None
         if selected_skills and self._market_analysis is not None:
             record_provider_call()
@@ -157,12 +159,15 @@ class CompanyResearchEvidencePipeline:
                 )
             )
         filing_task = None
-        if filing is not None and self._repository.filing_is_indexed(filing.id):
+        indexed_filings = [
+            item for item in filings if self._repository.filing_is_indexed(item.id)
+        ]
+        if indexed_filings:
             record_provider_call()
             filing_task = asyncio.create_task(
-                self._retrieve_filing(
+                self._retrieve_filings(
                     company=company,
-                    filing=filing,
+                    filings=indexed_filings,
                     question=question,
                     context_labels=context_labels,
                     history=history,
@@ -171,6 +176,8 @@ class CompanyResearchEvidencePipeline:
                     retrieval_strategy=retrieval_strategy,
                 )
             )
+        if len(indexed_filings) < len(filings):
+            market_gaps.append("FILING_INCREMENTAL_INDEX_PARTIAL")
         if market_task is not None:
             try:
                 async with asyncio.timeout(20):
@@ -218,11 +225,11 @@ class CompanyResearchEvidencePipeline:
             tuple(selected_skills),
         )
 
-    async def _retrieve_filing(
+    async def _retrieve_filings(
         self,
         *,
         company,
-        filing,
+        filings,
         question,
         context_labels,
         history,
@@ -244,23 +251,41 @@ class CompanyResearchEvidencePipeline:
                     summary=summary,
                 ),
                 company_id=company.id,
-                filing_id=filing.id,
+                filing_ids=tuple(filing.id for filing in filings),
             )
+            filings_by_id = {filing.id: filing for filing in filings}
             records.extend(
-                _filing_record(company, filing, chunk, question, self._now())
+                _filing_record(
+                    company,
+                    filings_by_id[chunk.filing_id],
+                    chunk,
+                    question,
+                    self._now(),
+                )
                 for chunk in retrieval.chunks
+                if chunk.filing_id in filings_by_id
             )
         if retrieval_strategy in ("section_read", "hybrid"):
-            sections = self._repository.filing_sections(
-                filing.id,
-                headings=_section_headings(question, context_labels),
-                limit=self._section_read_limit,
+            remaining = self._section_read_limit
+            section_count = 0
+            section_filings = (
+                list(reversed(filings)) if _current_question(question) else filings
             )
-            records.extend(
-                _section_record(company, filing, section, question, self._now())
-                for section in sections
-            )
-            if not sections:
+            for filing in section_filings:
+                if remaining <= 0:
+                    break
+                sections = self._repository.filing_sections(
+                    filing.id,
+                    headings=_section_headings(question, context_labels),
+                    limit=remaining,
+                )
+                records.extend(
+                    _section_record(company, filing, section, question, self._now())
+                    for section in sections
+                )
+                section_count += len(sections)
+                remaining -= len(sections)
+            if not section_count:
                 gaps.append("FILING_SECTION_TEXT_MISSING")
         return records, gaps
 
@@ -289,7 +314,12 @@ class CompanyResearchEvidencePipeline:
             internal.analysis_skills,
             internal_pack,
         )
-        if _web_search_needed(internal, question, internal_executions):
+        if _web_search_needed(
+            internal,
+            question,
+            internal_executions,
+            now=self._now(),
+        ):
             record_provider_call()
             result = await self._web_search.search(
                 WebSearchRequest(
@@ -382,7 +412,14 @@ def _web_search_needed(
     internal: InternalEvidence,
     question: str,
     skill_executions: tuple[SkillExecution, ...] = (),
+    *,
+    now: datetime | None = None,
 ) -> bool:
+    if requires_recent_news(question):
+        return not _has_fresh_recent_news(
+            internal.records,
+            now=now or datetime.now(UTC),
+        )
     if skill_executions:
         if all(execution.status == "completed" for execution in skill_executions):
             return False
@@ -407,6 +444,49 @@ def _web_search_needed(
         record.candidate.source_kind in {"filing", "financial"}
         for record in internal.records
     )
+
+
+def _has_fresh_recent_news(
+    records: list[ApprovedEvidenceRecord],
+    *,
+    now: datetime,
+) -> bool:
+    freshness_cutoff = now.astimezone(UTC) - timedelta(hours=48)
+    for record in records:
+        if record.candidate.source_kind != "financial":
+            continue
+        try:
+            payload = json.loads(record.source_text)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+            continue
+        news = payload["data"].get("recent_news", [])
+        if not isinstance(news, list) or not news:
+            continue
+        dated_items = [
+            published
+            for item in news
+            if isinstance(item, dict)
+            and (published := _parse_timestamp(item.get("published_at"))) is not None
+        ]
+        if any(published >= freshness_cutoff for published in dated_items):
+            return True
+        if not dated_items and record.candidate.retrieved_at >= freshness_cutoff:
+            return True
+    return False
+
+
+def _parse_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _section_record(
@@ -456,6 +536,19 @@ def _section_headings(question: str, context_labels: list[str]) -> list[str]:
         for pattern, heading in _SECTION_HEADING_HINTS
         if re.search(pattern, haystack)
     ]
+
+
+def _evidence_filings(repository, company_id: int) -> list[Filing]:
+    loader = getattr(repository, "evidence_filings", None)
+    if loader is not None:
+        return list(loader(company_id))
+    filing = repository.latest_filing(company_id)
+    return [filing] if filing is not None else []
+
+
+def _current_question(question: str) -> bool:
+    normalized = question.casefold()
+    return any(marker in normalized for marker in _CURRENT_WEB_MARKERS)
 
 
 def _web_record(page: SelectedWebPage, question: str) -> ApprovedEvidenceRecord:

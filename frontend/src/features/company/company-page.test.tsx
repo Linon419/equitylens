@@ -133,8 +133,33 @@ describe("CompanyPage", () => {
     expect(screen.getByRole("dialog", { name: companyPageCopy.en.chat.title })).toBeVisible();
     await user.click(screen.getByRole("button", { name: companyPageCopy.en.chat.close }));
     expect(screen.queryByRole("dialog", { name: companyPageCopy.en.chat.title })).toBeNull();
-    await user.click(screen.getByRole("button", { name: companyPageCopy.en.header.ask }));
+    const launcher = screen.getByRole("button", { name: companyPageCopy.en.chat.launcher });
+    expect(launcher).toBeVisible();
+    expect(launcher).toHaveTextContent("AGENT");
+    await user.click(screen.getByRole("button", { name: companyPageCopy.en.chat.launcher }));
     expect(screen.getByRole("dialog", { name: companyPageCopy.en.chat.title })).toBeVisible();
+    expect(screen.queryByRole("button", { name: companyPageCopy.en.chat.launcher })).toBeNull();
+  });
+
+  it("renders a cited research footer with working navigation", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(fetchFixture);
+
+    render(
+      <CompanyPage
+        copy={companyPageCopy.en}
+        initialCompany={companyFixture}
+        locale="en-US"
+        symbol="AAPL"
+      />,
+    );
+
+    const footer = await screen.findByRole("contentinfo", {
+      name: companyPageCopy.en.footer.eyebrow,
+    });
+    expect(footer).toHaveTextContent(companyPageCopy.en.footer.sourceNote);
+    expect(footer).toHaveTextContent(companyPageCopy.en.footer.disclaimer);
+    expect(footer.querySelectorAll("a")).toHaveLength(3);
+    expect(footer.querySelector("a")).toHaveAttribute("href", "/en-US/dashboard");
   });
 
   it("starts with the research chat closed on a mobile viewport", async () => {
@@ -158,6 +183,7 @@ describe("CompanyPage", () => {
     expect(
       screen.queryByRole("dialog", { name: companyPageCopy.en.chat.title }),
     ).toBeNull();
+    expect(screen.getByRole("button", { name: companyPageCopy.en.chat.launcher })).toBeVisible();
     expect(screen.getByRole("heading", { name: "AI supply-chain graph" })).toBeVisible();
   });
 

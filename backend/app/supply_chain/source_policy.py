@@ -11,6 +11,7 @@ import httpx
 import tldextract
 
 PUBLIC_SUFFIX_EXTRACTOR = tldextract.TLDExtract(
+    cache_dir=None,
     suffix_list_urls=(),
     include_psl_private_domains=True,
 )

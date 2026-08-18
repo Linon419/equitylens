@@ -254,6 +254,54 @@ def test_failed_pending_replacement_leaves_preview_readable(
     ).one() == original_edge_count
 
 
+def test_finalize_pending_preview_preserves_rows_and_closes_enrichment(
+    session: Session,
+    company: Company,
+    source_documents: list[OfficialSourceDocument],
+    accepted_graph: AcceptedGraph,
+) -> None:
+    repository = SqlSupplyChainGraphRepository(session)
+    working = repository.create_working_snapshot(
+        working_command(company, source_documents)
+    )
+    preview_graph = accepted_graph.model_copy(
+        update={
+            "status": "insufficient_evidence",
+            "public_edges": [],
+            "potential_edges": [
+                edge.model_copy(update={"evidence_status": "potential"})
+                for edge in [
+                    *accepted_graph.public_edges,
+                    *accepted_graph.potential_edges,
+                ]
+            ],
+        }
+    )
+    preview = repository.publish_preview(
+        PublishPreviewCommand(
+            snapshot_id=working.id,
+            graph=preview_graph,
+            localization=fallback_localization(preview_graph),
+            now=NOW,
+        )
+    )
+    edge_count = preview.edge_count
+
+    finalized = repository.finalize_pending_preview(
+        preview.id,
+        now=NOW + timedelta(minutes=15),
+        reason_code="BACKGROUND_VERIFICATION_FAILED",
+    )
+
+    assert finalized.status == "insufficient_evidence"
+    assert finalized.edge_count == edge_count
+    assert finalized.verified_at is None
+    assert finalized.content_en["enrichment_status"] == "complete"
+    assert finalized.content_zh["enrichment_status"] == "complete"
+    assert "BACKGROUND_VERIFICATION_FAILED" in finalized.content_en["reason_codes"]
+    assert "BACKGROUND_VERIFICATION_FAILED" in finalized.content_zh["reason_codes"]
+
+
 def test_failed_publication_keeps_previous_snapshot_readable(
     session: Session,
     company: Company,

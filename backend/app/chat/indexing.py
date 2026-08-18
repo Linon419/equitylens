@@ -5,13 +5,12 @@ from typing import Any
 from uuid import UUID
 
 import tiktoken
-from sqlalchemy import case
 from sqlmodel import Session, select
 
 from app.chat.chunker import SectionChunk, TokenCodec, chunk_section
 from app.chat.contracts import EmbeddingProvider
 from app.core.errors import DomainError
-from app.filings.mapper import ANNUAL_FILING_FORMS
+from app.filings.evidence import filing_evidence_set
 from app.models.chat_model import FilingChunk
 from app.models.research_model import Filing, FilingSection
 
@@ -69,6 +68,7 @@ class FilingIndexResult:
 
 @dataclass(frozen=True)
 class _SectionPlan:
+    filing: Filing
     section: FilingSection
     chunks: list[SectionChunk]
     existing: list[FilingChunk]
@@ -97,45 +97,34 @@ class FilingIndexService:
         self._now = now
 
     async def index_latest(self, *, company_id: int) -> FilingIndexResult:
-        filing = self._latest_annual_filing(company_id)
-        sections = list(
+        filings = filing_evidence_set(self._session, company_id)
+        if not filings:
+            raise DomainError("FILING_NOT_FOUND", 404)
+        reusable = 0
+        changed: list[_SectionPlan] = []
+        for filing in filings:
+            sections = self._filing_sections(filing)
+            if not sections:
+                raise DomainError("CHAT_FILING_SECTIONS_MISSING", 422)
+            for section in sections:
+                plan = self._plan_section(filing, section)
+                if _matches(plan.existing, plan.chunks):
+                    reusable += 1
+                else:
+                    changed.append(plan)
+        if not changed:
+            return self._result(filings, indexed=0, reused=reusable)
+        await self._replace_changed(changed)
+        return self._result(filings, indexed=len(changed), reused=reusable)
+
+    def _filing_sections(self, filing: Filing) -> list[FilingSection]:
+        return list(
             self._session.exec(
                 select(FilingSection)
                 .where(FilingSection.filing_id == filing.id)
                 .order_by(FilingSection.ordinal)
             ).all()
         )
-        if not sections:
-            raise DomainError("CHAT_FILING_SECTIONS_MISSING", 422)
-        reusable = 0
-        changed: list[_SectionPlan] = []
-        for section in sections:
-            plan = self._plan_section(filing, section)
-            if _matches(plan.existing, plan.chunks):
-                reusable += 1
-            else:
-                changed.append(plan)
-        if not changed:
-            return self._result(filing, indexed=0, reused=reusable)
-        await self._replace_changed(filing, changed)
-        return self._result(filing, indexed=len(changed), reused=reusable)
-
-    def _latest_annual_filing(self, company_id: int) -> Filing:
-        filing = self._session.exec(
-            select(Filing)
-            .where(
-                Filing.company_id == company_id,
-                Filing.form.in_(ANNUAL_FILING_FORMS),
-            )
-            .order_by(
-                Filing.filed_at.desc(),
-                case((Filing.form == "10-K", 1), else_=0).desc(),
-                Filing.id.desc(),
-            )
-        ).first()
-        if filing is None:
-            raise DomainError("FILING_NOT_FOUND", 404)
-        return filing
 
     def _plan_section(
         self,
@@ -161,11 +150,10 @@ class FilingIndexService:
                 .order_by(FilingChunk.ordinal)
             ).all()
         )
-        return _SectionPlan(section, chunks, existing)
+        return _SectionPlan(filing, section, chunks, existing)
 
     async def _replace_changed(
         self,
-        filing: Filing,
         plans: list[_SectionPlan],
     ) -> None:
         chunk_pairs = [
@@ -191,8 +179,8 @@ class FilingIndexService:
         for (plan, chunk), vector in zip(chunk_pairs, vectors, strict=True):
             self._session.add(
                 FilingChunk(
-                    company_id=filing.company_id,
-                    filing_id=filing.id,
+                    company_id=plan.filing.company_id,
+                    filing_id=plan.filing.id,
                     section_id=plan.section.id,
                     ordinal=chunk.ordinal,
                     text=chunk.text,
@@ -208,20 +196,20 @@ class FilingIndexService:
 
     def _result(
         self,
-        filing: Filing,
+        filings: list[Filing],
         *,
         indexed: int,
         reused: int,
     ) -> FilingIndexResult:
         rows = self._session.exec(
             select(FilingChunk.id).where(
-                FilingChunk.filing_id == filing.id,
+                FilingChunk.filing_id.in_([filing.id for filing in filings]),
                 FilingChunk.chunk_schema_version == self._schema_version,
                 FilingChunk.embedding_model == self._embeddings.model_id,
             )
         ).all()
         return FilingIndexResult(
-            filing_id=filing.id,
+            filing_id=filings[0].id,
             chunk_count=len(rows),
             indexed_sections=indexed,
             reused_sections=reused,

@@ -1,19 +1,28 @@
+import asyncio
 from datetime import UTC, date, datetime
+from urllib.parse import urlsplit
 
 from sqlmodel import Session, select
 
 from app.core.errors import DomainError
 from app.filings.artifacts import compress_filing
-from app.filings.mapper import latest_10k, latest_annual_filing
+from app.filings.mapper import (
+    is_earnings_release_filing,
+    latest_10k,
+    latest_annual_filing,
+    latest_filing_evidence,
+)
 from app.filings.parser import parse_research_sections
 from app.filings.schemas import StoredFiling
 from app.models.company_model import Company
 from app.models.research_model import Filing, FilingArtifact, FilingSection
-from app.providers.sec import FilingReference, SecDataProvider
+from app.providers.sec import FilingContent, FilingReference, SecDataProvider
+
+_MAX_CONCURRENT_FILING_DOWNLOADS = 3
 
 
 class LatestAnnualFilingPreparer:
-    """Resolve and persist the latest annual filing inside a worker."""
+    """Resolve and persist the annual filing plus its incremental evidence."""
 
     def __init__(
         self,
@@ -30,13 +39,13 @@ class LatestAnnualFilingPreparer:
         company = self._session.get(Company, company_id)
         if company is None:
             raise DomainError("COMPANY_NOT_FOUND", 404)
-        stored = await download_latest_annual_filing(
+        stored = await download_latest_filing_evidence(
             self._session,
             company,
             self._provider,
             max_bytes=self._max_bytes,
         )
-        return stored.filing
+        return stored[0].filing
 
 
 async def download_latest_10k(
@@ -81,6 +90,74 @@ async def download_latest_annual_filing(
     )
 
 
+async def download_latest_filing_evidence(
+    session: Session,
+    company: Company,
+    provider: SecDataProvider,
+    *,
+    now: datetime | None = None,
+    max_bytes: int = 15 * 1024 * 1024,
+) -> tuple[StoredFiling, ...]:
+    current_time = now or datetime.now(UTC)
+    submissions = await provider.get_submissions(company.cik)
+    references = latest_filing_evidence(company.cik, submissions)
+    earnings_releases = [
+        reference for reference in references if is_earnings_release_filing(reference)
+    ]
+    latest_release = max(
+        earnings_releases,
+        key=lambda reference: reference.filed_at,
+        default=None,
+    )
+    stored: list[StoredFiling | None] = [None] * len(references)
+    pending: list[tuple[int, FilingReference, bool]] = []
+    for index, reference in enumerate(references):
+        prefer_release = (
+            latest_release is not None
+            and reference.accession_number == latest_release.accession_number
+        )
+        existing = _find_filing(session, company, reference.accession_number)
+        if existing is not None and not (
+            prefer_release
+            and existing.primary_document == reference.primary_document
+        ):
+            cached = _load_complete_filing(session, existing)
+            if cached is not None:
+                stored[index] = cached
+                continue
+        pending.append((index, reference, prefer_release))
+
+    semaphore = asyncio.Semaphore(_MAX_CONCURRENT_FILING_DOWNLOADS)
+    downloaded = await asyncio.gather(
+        *(
+            _fetch_filing_content(
+                provider,
+                reference,
+                prefer_earnings_release=prefer_release,
+                max_bytes=max_bytes,
+                semaphore=semaphore,
+            )
+            for _, reference, prefer_release in pending
+        )
+    )
+    for (index, reference, prefer_release), content in zip(
+        pending,
+        downloaded,
+        strict=True,
+    ):
+        stored[index] = await _download_filing(
+            session,
+            company,
+            provider,
+            reference=reference,
+            now=current_time,
+            max_bytes=max_bytes,
+            content=content,
+            prefer_earnings_release=prefer_release,
+        )
+    return tuple(item for item in stored if item is not None)
+
+
 async def _download_filing(
     session: Session,
     company: Company,
@@ -89,32 +166,51 @@ async def _download_filing(
     reference: FilingReference,
     now: datetime,
     max_bytes: int,
+    content: FilingContent | None = None,
+    prefer_earnings_release: bool = False,
 ) -> StoredFiling:
     existing = _find_filing(session, company, reference.accession_number)
-    if existing is not None:
+    if existing is not None and not (
+        prefer_earnings_release
+        and existing.primary_document == reference.primary_document
+    ):
         stored = _load_complete_filing(session, existing)
         if stored is not None:
             return stored
 
-    content = await provider.download_filing(reference)
+    if content is None:
+        content = await _filing_content(
+            provider,
+            reference,
+            prefer_earnings_release=prefer_earnings_release,
+            max_bytes=max_bytes,
+        )
+    if content is not None and not _is_html(content.content_type, content.body):
+        content = None
+    content = content or await provider.download_filing(reference)
     _validate_html(content.content_type, content.body)
     compressed = compress_filing(content.body, max_bytes=max_bytes)
-    sections = parse_research_sections(content.body)
+    sections = parse_research_sections(content.body, form=reference.form)
 
     try:
         filing = existing or Filing(
             company_id=company.id,
             accession_number=reference.accession_number,
             form=reference.form,
-            fiscal_period=f"FY{reference.report_date[:4]}",
+            fiscal_period=_fiscal_period(reference),
             filed_at=reference.filed_at.date(),
             report_date=date.fromisoformat(reference.report_date),
-            primary_document=reference.primary_document,
-            source_url=reference.source_url,
+            primary_document=_document_name(content.source_url)
+            or reference.primary_document,
+            source_url=content.source_url,
             retrieved_at=now,
         )
         filing.content_hash = compressed.sha256
         filing.retrieved_at = now
+        filing.primary_document = (
+            _document_name(content.source_url) or reference.primary_document
+        )
+        filing.source_url = content.source_url
         session.add(filing)
         session.flush()
 
@@ -209,8 +305,63 @@ def _filing_sections(
 
 
 def _validate_html(content_type: str, body: bytes) -> None:
+    if not _is_html(content_type, body):
+        raise DomainError("FILING_CONTENT_INVALID", 415)
+
+
+def _is_html(content_type: str, body: bytes) -> bool:
     signature = body.lstrip()[:32].lower()
     content_type_is_html = "html" in content_type.lower()
     body_is_html = signature.startswith((b"<!doctype html", b"<html"))
-    if not content_type_is_html and not body_is_html:
-        raise DomainError("FILING_CONTENT_INVALID", 415)
+    return content_type_is_html or body_is_html
+
+
+async def _filing_content(
+    provider: SecDataProvider,
+    reference: FilingReference,
+    *,
+    prefer_earnings_release: bool,
+    max_bytes: int,
+) -> FilingContent | None:
+    if not prefer_earnings_release:
+        return None
+    downloader = getattr(provider, "download_earnings_release", None)
+    if downloader is None:
+        return None
+    try:
+        return await downloader(reference, max_bytes=max_bytes)
+    except DomainError:
+        return None
+
+
+async def _fetch_filing_content(
+    provider: SecDataProvider,
+    reference: FilingReference,
+    *,
+    prefer_earnings_release: bool,
+    max_bytes: int,
+    semaphore: asyncio.Semaphore,
+) -> FilingContent:
+    async with semaphore:
+        content = await _filing_content(
+            provider,
+            reference,
+            prefer_earnings_release=prefer_earnings_release,
+            max_bytes=max_bytes,
+        )
+        if content is not None and not _is_html(content.content_type, content.body):
+            content = None
+        return content or await provider.download_filing(reference)
+
+
+def _fiscal_period(reference: FilingReference) -> str | None:
+    year = reference.report_date[:4]
+    if reference.form in {"10-K", "20-F"}:
+        return f"FY{year}"
+    if reference.form == "10-Q":
+        return f"Quarter ended {reference.report_date}"
+    return None
+
+
+def _document_name(source_url: str) -> str:
+    return urlsplit(source_url).path.rsplit("/", 1)[-1][:255]

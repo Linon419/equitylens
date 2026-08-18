@@ -1,5 +1,6 @@
 import math
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 QUOTE_FIELDS = (
@@ -108,6 +109,52 @@ def history_rows(frame: Any, *, limit: int) -> list[dict[str, Any]]:
         name for name in ("Open", "High", "Low", "Close", "Volume") if name in frame
     ]
     return table(frame[columns].tail(limit), limit=limit)
+
+
+def recent_news(value: Any, *, limit: int = 8) -> list[dict[str, Any]]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw_item in value:
+        item = mapping(raw_item)
+        content = mapping(item.get("content"))
+        provider = mapping(content.get("provider"))
+        canonical_url = mapping(content.get("canonicalUrl"))
+        click_url = mapping(content.get("clickThroughUrl"))
+        title = _bounded_text(content.get("title") or item.get("title"), 300)
+        url = _bounded_text(
+            canonical_url.get("url")
+            or click_url.get("url")
+            or item.get("link")
+            or item.get("url"),
+            2_048,
+        )
+        identity = (url or title).casefold()
+        if not title or not identity or identity in seen:
+            continue
+        seen.add(identity)
+        result.append(
+            {
+                "title": title,
+                "publisher": _bounded_text(
+                    provider.get("displayName") or item.get("publisher"), 160
+                ),
+                "published_at": _news_timestamp(
+                    content.get("pubDate")
+                    or content.get("displayTime")
+                    or item.get("providerPublishTime")
+                    or item.get("published_at")
+                ),
+                "url": url,
+                "summary": _bounded_text(
+                    content.get("summary") or item.get("summary"), 600
+                ),
+            }
+        )
+        if len(result) >= limit:
+            break
+    return result
 
 
 def statement(frame: Any, rows: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
@@ -234,3 +281,27 @@ def ratio(numerator: float | None, denominator: float | None) -> float | None:
 
 def index_label(value: Any) -> str:
     return str(json_safe(value))
+
+
+def _bounded_text(value: Any, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit]
+
+
+def _news_timestamp(value: Any) -> str | None:
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(value, tz=UTC).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    normalized = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat()

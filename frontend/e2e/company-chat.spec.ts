@@ -1,22 +1,39 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const APP = "http://127.0.0.1:3000";
+const APP = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
+const BACKEND = `http://127.0.0.1:${process.env.PLAYWRIGHT_BACKEND_PORT ?? "8001"}`;
 
 test.beforeEach(async ({ page, request }) => {
-  await request.post("http://127.0.0.1:8001/__e2e__/reset");
+  await request.post(`${BACKEND}/__e2e__/reset`);
   await installFakeGoogle(page);
 });
 
-test("guest completes two messages and receives a third-message 429", async ({ page }) => {
+test("guest completes ten messages and receives an eleventh-message 429", async ({ page }) => {
   await page.goto("/en-US/companies/AAPL");
   const conversationId = await createConversation(page, "en-US");
-  const first = await postMessage(page, conversationId, crypto.randomUUID(), "FY2025 revenue");
-  const second = await postMessage(page, conversationId, crypto.randomUUID(), "Gross margin");
-  const third = await postMessage(page, conversationId, crypto.randomUUID(), "One more question");
+  const accepted = [];
+  for (let index = 0; index < 10; index += 1) {
+    accepted.push(await postMessage(
+      page,
+      conversationId,
+      crypto.randomUUID(),
+      `Research question ${index + 1}`,
+    ));
+  }
+  const limited = await postMessage(
+    page,
+    conversationId,
+    crypto.randomUUID(),
+    "One more question",
+  );
 
-  expect([first.status, second.status, third.status]).toEqual([200, 200, 429]);
-  expect((ssePayload(second.body, "complete").quota as { remaining: number }).remaining).toBe(0);
-  expect(JSON.parse(third.body).code).toBe("CHAT_DAILY_QUOTA_EXCEEDED");
+  expect(accepted.map((response) => response.status)).toEqual(Array(10).fill(200));
+  expect(
+    (ssePayload(accepted.at(-1)!.body, "complete").quota as { remaining: number })
+      .remaining,
+  ).toBe(0);
+  expect(limited.status).toBe(429);
+  expect(JSON.parse(limited.body).code).toBe("CHAT_DAILY_QUOTA_EXCEEDED");
 });
 
 test("repeated request ID replays without extra usage", async ({ page }) => {
@@ -79,11 +96,11 @@ test("model failure refunds quota and retry completes once", async ({ page }) =>
   const dialog = await openChat(page, "en-US");
   await ask(dialog, "Force model failure while analyzing FY2025 revenue", "Send question");
   await expect(dialog.getByRole("button", { name: "Retry answer" })).toBeVisible();
-  await expect(dialog.getByText(/2 messages remaining/)).toBeVisible();
+  await expect(dialog.getByText(/10 research questions remaining/)).toBeVisible();
 
   await dialog.getByRole("button", { name: "Retry answer" }).click();
   await expect(dialog.getByText("Evidence coverage: complete")).toBeVisible();
-  await expect(dialog.getByText(/1 message remaining/)).toBeVisible();
+  await expect(dialog.getByText(/9 research questions remaining/)).toBeVisible();
 });
 
 test("Chinese locale streams localized stages and answer sections", async ({ page }) => {
@@ -103,7 +120,7 @@ test("authenticated conversations can be created renamed archived and reloaded",
   const dialog = await openChat(page, "en-US");
   await dialog.getByRole("button", { name: "Conversation history" }).click();
   await dialog.getByRole("button", { name: "New conversation" }).click();
-  await expect(dialog.locator(".chat-history li")).toHaveCount(2);
+  await expect(dialog.locator(".chat-history li")).toHaveCount(1);
   const firstConversation = dialog.locator(".chat-history li").first();
   await firstConversation.getByRole("button", { name: "Rename conversation" }).click();
   await firstConversation.getByRole("textbox", { name: "Conversation title" }).fill("Apple moat review");

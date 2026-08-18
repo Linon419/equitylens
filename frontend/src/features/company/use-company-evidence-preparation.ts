@@ -86,9 +86,9 @@ export function useCompanyEvidencePreparation({
       setPreparing(false);
       setFailed(false);
       setReadiness(current);
-      if (coreReady(current)) return;
+      const alreadyReady = coreReady(current);
 
-      setPreparing(true);
+      if (!alreadyReady) setPreparing(true);
       try {
         const response = await fetch(
           `/api/research/companies/${symbol}/chat-index/sync`,
@@ -108,6 +108,7 @@ export function useCompanyEvidencePreparation({
           await refreshWithSignal(controller.signal);
           return;
         }
+        if (alreadyReady) return;
         if (result.job?.state === "failed") {
           setPreparing(false);
           setFailed(true);
@@ -115,6 +116,7 @@ export function useCompanyEvidencePreparation({
         }
       } catch {
         if (mounted && !controller.signal.aborted) {
+          if (alreadyReady) return;
           setPreparing(false);
           setFailed(true);
         }

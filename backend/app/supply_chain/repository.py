@@ -299,6 +299,42 @@ class SqlSupplyChainGraphRepository:
                 "GRAPH_ENRICHMENT_REPLACEMENT_FAILED"
             ) from error
 
+    def finalize_pending_preview(
+        self,
+        snapshot_id: UUID,
+        *,
+        now: datetime,
+        reason_code: str,
+    ) -> SupplyChainGraphSnapshot:
+        """Close an orphaned preview without discarding its readable graph."""
+
+        try:
+            snapshot = self._pending_snapshot(snapshot_id, lock=True)
+            content_en = deepcopy(snapshot.content_en)
+            content_zh = deepcopy(snapshot.content_zh)
+            for content in (content_en, content_zh):
+                reasons = list(content.get("reason_codes", []))
+                if reason_code not in reasons:
+                    reasons.append(reason_code)
+                content["reason_codes"] = reasons
+                content["enrichment_status"] = "complete"
+            snapshot.content_en = content_en
+            snapshot.content_zh = content_zh
+            snapshot.completed_at = now
+            snapshot.verified_at = None
+            self._session.add(snapshot)
+            self._session.commit()
+            self._session.refresh(snapshot)
+            return snapshot
+        except GraphPublicationError:
+            self._session.rollback()
+            raise
+        except Exception as error:
+            self._session.rollback()
+            raise GraphPublicationError(
+                "GRAPH_PREVIEW_FINALIZATION_FAILED"
+            ) from error
+
     def load_public(self, snapshot_id: UUID) -> PersistedGraph:
         snapshot = self._snapshot(snapshot_id)
         if snapshot.status not in _PUBLIC_STATUSES:
