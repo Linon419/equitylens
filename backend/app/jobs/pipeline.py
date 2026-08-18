@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlmodel import Session, select
 
 from app.core.errors import DomainError
-from app.filings.service import download_latest_10k
+from app.filings.mapper import ANNUAL_FILING_FORMS
+from app.filings.service import download_latest_annual_filing
 from app.jobs._filing_index import FilingIndexer
 from app.jobs.errors import PipelineStepError
 from app.jobs.state import has_reached, next_state
@@ -58,7 +59,7 @@ class CompanyIntelligencePipeline:
     async def download(self, job_id: UUID) -> None:
         async def operation(job: IngestionJob) -> None:
             company = self._company(job)
-            await download_latest_10k(
+            await download_latest_annual_filing(
                 self._session,
                 company,
                 self._sec,
@@ -195,7 +196,10 @@ class CompanyIntelligencePipeline:
     def _latest_filing(self, job: IngestionJob) -> Filing:
         filing = self._session.exec(
             select(Filing)
-            .where(Filing.company_id == job.company_id)
+            .where(
+                Filing.company_id == job.company_id,
+                Filing.form.in_(ANNUAL_FILING_FORMS),
+            )
             .order_by(Filing.filed_at.desc())
         ).first()
         if filing is None:

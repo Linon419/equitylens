@@ -112,6 +112,31 @@ describe("AnalysisControl", () => {
     expect(screen.getByRole("link", { name: "Sign in for 10 daily analyses" })).toBeVisible();
   });
 
+  it("shows the stable backend code for a missing annual filing", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ code: "ANNUAL_FILING_NOT_FOUND" }, { status: 404 }),
+    );
+
+    render(
+      <AnalysisControl
+        copy={analysisCopy.en}
+        initialQuota={quotaFixture}
+        locale="en-US"
+        symbol="BABA"
+        onCompleted={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Run agent analysis" }));
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByText("No supported annual filing (10-K or 20-F) was found."),
+    ).toBeVisible();
+    expect(screen.getByText("ANNUAL_FILING_NOT_FOUND")).toBeVisible();
+  });
+
   it("applies a refunded quota update without resetting job state", () => {
     const view = render(
       <AnalysisControl

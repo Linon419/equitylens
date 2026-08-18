@@ -6,7 +6,7 @@ import type { ChatLocale, SelectedChatContext } from "@/lib/chat/types";
 import {
   liveCitations,
   liveSections,
-  liveStage,
+  liveStages,
   messageText,
   timestampMilliseconds,
   type ResearchUIMessage,
@@ -16,6 +16,7 @@ import { AnswerSections } from "./answer-sections";
 import { ContextChips } from "./context-chips";
 import { ConversationHistory } from "./conversation-history";
 import { ReadinessPanel } from "./readiness-panel";
+import { ResearchProgress } from "./research-progress";
 import { useCompanyChat } from "./use-company-chat";
 import type { CompanyEvidencePreparation } from "../use-company-evidence-preparation";
 
@@ -227,20 +228,17 @@ export function ChatWorkbench({
           <article className="chat-message chat-message--assistant chat-message--live">
             <MessageIdentity label={copy.agent} />
             <div className="chat-message__body">
-            {liveAssistant && liveStage(liveAssistant) ? (
-              <p aria-live="polite" className="chat-message__stage">
-                {copy.stages[liveStage(liveAssistant)!]}
-              </p>
-            ) : (
-              <p aria-live="polite" className="chat-message__stage">{copy.sending}</p>
-            )}
-            {liveAssistant ? (
-              <AnswerSections
-                citations={liveCitations(liveAssistant)}
+              <ResearchProgress
                 copy={copy}
-                sections={liveSections(liveAssistant)}
+                stages={liveAssistant ? liveStages(liveAssistant) : []}
               />
-            ) : null}
+              {liveAssistant ? (
+                <AnswerSections
+                  citations={liveCitations(liveAssistant)}
+                  copy={copy}
+                  sections={liveSections(liveAssistant)}
+                />
+              ) : null}
             </div>
           </article>
         ) : null}

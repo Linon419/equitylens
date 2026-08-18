@@ -21,7 +21,7 @@ from app.companies.schemas import (
 from app.companies.service import get_or_create_company, search_companies
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.filings.mapper import latest_10k, latest_annual_filing
+from app.filings.mapper import latest_annual_filing
 from app.financials.schemas import FinancialsResponse
 from app.financials.service import get_financials
 from app.jobs.schemas import SyncResponse
@@ -198,7 +198,7 @@ async def synchronize_company_intelligence(
 ) -> SyncResponse:
     company = await get_or_create_company(session, sec_provider, symbol)
     submissions = await sec_provider.get_submissions(company.cik)
-    filing = latest_10k(company.cik, submissions)
+    filing = latest_annual_filing(company.cik, submissions)
     result = await synchronize_company(
         session,
         company,

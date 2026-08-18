@@ -2292,6 +2292,22 @@ a {
   font: 650 0.72rem var(--font-mono), monospace;
 }
 
+.analysis-control__error {
+  color: #f0d2c6;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  gap: 0.45rem 0.75rem;
+  grid-column: 1 / -1;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.analysis-control__error code {
+  color: var(--research-blue);
+  font: 600 0.7rem var(--font-mono), monospace;
+}
+
 .company-page-state {
   background: var(--research-paper);
   color: var(--research-navy);
@@ -3124,23 +3140,89 @@ a {
   color: var(--ink);
 }
 
-/* Working state: a quiet line of text, not a status banner. */
-.chat-message__stage {
-  align-items: center;
-  color: #5c6a60;
-  display: flex;
-  font-size: 0.9rem;
-  gap: 0.5rem;
-  margin: 0 0 0.85rem;
+/* A compact audit trail for the live research pipeline. */
+.chat-research-progress {
+  border-left: 1px solid #b7c6b8;
+  margin: 0 0 1rem 0.2rem;
+  padding: 0.1rem 0 0.1rem 0.85rem;
 }
 
-.chat-message__stage::before {
+.chat-research-progress__header {
+  align-items: baseline;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+}
+
+.chat-research-progress__header strong {
+  color: var(--ink);
+  font: 650 0.72rem var(--font-mono), monospace;
+}
+
+.chat-research-progress__header > span {
+  color: #6a786e;
+  font: 500 0.66rem var(--font-mono), monospace;
+  white-space: nowrap;
+}
+
+.chat-research-progress__steps {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chat-research-progress__steps li,
+.chat-research-progress__waiting {
+  align-items: center;
+  color: #5c6a60;
+  display: grid;
+  font-size: 0.82rem;
+  gap: 0.5rem;
+  grid-template-columns: 0.75rem minmax(0, 1fr);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.chat-research-progress__steps li.is-active {
+  color: var(--ledger-deep);
+  font-weight: 620;
+}
+
+.chat-research-progress__marker,
+.chat-research-progress__waiting > span {
+  border: 1px solid #8b9a8f;
+  border-radius: 50%;
+  height: 0.55rem;
+  position: relative;
+  width: 0.55rem;
+}
+
+.chat-research-progress__steps .is-complete .chat-research-progress__marker {
+  background: var(--ledger);
+  border-color: var(--ledger);
+}
+
+.chat-research-progress__steps .is-complete .chat-research-progress__marker::after {
+  border-bottom: 1px solid white;
+  border-right: 1px solid white;
+  content: "";
+  height: 0.24rem;
+  left: 0.17rem;
+  position: absolute;
+  top: 0.07rem;
+  transform: rotate(42deg);
+  width: 0.12rem;
+}
+
+.chat-research-progress__steps .is-active .chat-research-progress__marker,
+.chat-research-progress__waiting > span {
   animation: chat-pulse 1.1s ease-in-out infinite;
   background: var(--ledger);
-  border-radius: 50%;
-  content: "";
-  height: 0.4rem;
-  width: 0.4rem;
+  border-color: var(--ledger);
+  box-shadow: 0 0 0 0.2rem rgba(30, 107, 69, 0.12);
 }
 
 .chat-answer__coverage {
@@ -3626,7 +3708,8 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-message__stage::before,
+  .chat-research-progress__steps .is-active .chat-research-progress__marker,
+  .chat-research-progress__waiting > span,
   .chat-workbench {
     animation: none;
   }

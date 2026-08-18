@@ -38,7 +38,7 @@ export function AnalysisControl({
   const [activity, setActivity] = useState<"idle" | "retrying">("idle");
   const [pending, setPending] = useState(false);
   const [limitReached, setLimitReached] = useState(false);
-  const [requestError, setRequestError] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const jobId = job?.id;
   const jobState = job?.state;
   const quota = quotaOverride?.baseline === initialQuota
@@ -54,7 +54,10 @@ export function AnalysisControl({
           cache: "no-store",
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error("job poll failed");
+        if (!response.ok) {
+          setRequestError(await responseErrorCode(response));
+          return;
+        }
         const nextJob = parseResearchResponse("job", await response.json());
         if (nextJob.state === "completed") {
           await refreshCompletedResearch(symbol, locale, controller.signal, (data, nextQuota) => {
@@ -65,7 +68,7 @@ export function AnalysisControl({
         setJob(nextJob);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setRequestError(true);
+        setRequestError("ANALYSIS_REQUEST_FAILED");
       }
     }, 2_000);
     return () => {
@@ -77,7 +80,7 @@ export function AnalysisControl({
   async function startAnalysis() {
     if (pending) return;
     setPending(true);
-    setRequestError(false);
+    setRequestError(null);
     setLimitReached(false);
     try {
       const response = await fetch(`/api/research/companies/${symbol}/sync`, {
@@ -87,7 +90,10 @@ export function AnalysisControl({
         setLimitReached(true);
         return;
       }
-      if (!response.ok) throw new Error("analysis start failed");
+      if (!response.ok) {
+        setRequestError(await responseErrorCode(response));
+        return;
+      }
       const payload = parseResearchResponse("sync", await response.json());
       setQuotaOverride({ baseline: initialQuota, value: payload.quota });
       if (payload.job) setJob(payload.job);
@@ -95,7 +101,7 @@ export function AnalysisControl({
         await refreshCompletedResearch(symbol, locale, undefined, onCompleted);
       }
     } catch {
-      setRequestError(true);
+      setRequestError("ANALYSIS_REQUEST_FAILED");
     } finally {
       setPending(false);
     }
@@ -105,14 +111,18 @@ export function AnalysisControl({
     if (!job || pending) return;
     setActivity("retrying");
     setPending(true);
+    setRequestError(null);
     try {
       const response = await fetch(`/api/research/jobs/${job.id}/retry`, {
         method: "POST",
       });
-      if (!response.ok) throw new Error("analysis retry failed");
+      if (!response.ok) {
+        setRequestError(await responseErrorCode(response));
+        return;
+      }
       setJob(parseResearchResponse("job", await response.json()));
     } catch {
-      setRequestError(true);
+      setRequestError("ANALYSIS_REQUEST_FAILED");
     } finally {
       setActivity("idle");
       setPending(false);
@@ -121,6 +131,9 @@ export function AnalysisControl({
 
   const state: JobStatus | "idle" | "retrying" =
     activity === "retrying" ? "retrying" : (job?.state ?? "idle");
+  const visibleError = requestError ?? (
+    job?.state === "failed" ? job.error_code : null
+  );
   return (
     <section className="analysis-control">
       <div>
@@ -143,7 +156,12 @@ export function AnalysisControl({
           )}
         </div>
       ) : null}
-      {requestError ? <p role="alert">{copy.failed}</p> : null}
+      {visibleError ? (
+        <p className="analysis-control__error" role="alert">
+          <span>{analysisErrorCopy(visibleError, copy)}</span>
+          <code>{visibleError}</code>
+        </p>
+      ) : null}
       {job?.state === "failed" && job.retry_eligible ? (
         <button disabled={pending} type="button" onClick={retryAnalysis}>
           {copy.retry}
@@ -190,4 +208,35 @@ function formatReset(value: string, locale: Locale) {
     timeStyle: "short",
     timeZone: "UTC",
   }).format(new Date(value));
+}
+
+async function responseErrorCode(response: Response): Promise<string> {
+  try {
+    const payload = await response.json() as unknown;
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      "code" in payload &&
+      typeof payload.code === "string"
+    ) {
+      return payload.code;
+    }
+  } catch {
+    // The HTTP status still provides a stable fallback below.
+  }
+  return `HTTP_${response.status}`;
+}
+
+function analysisErrorCopy(code: string, copy: AnalysisCopy): string {
+  if (["ANNUAL_FILING_NOT_FOUND", "TEN_K_NOT_FOUND"].includes(code)) {
+    return copy.errors.annualFiling;
+  }
+  if (code.startsWith("SEC_") || code.startsWith("FILING_DOWNLOAD")) {
+    return copy.errors.secUnavailable;
+  }
+  if (code === "RESEARCH_UPSTREAM_UNAVAILABLE" || code === "HTTP_502") {
+    return copy.errors.upstream;
+  }
+  if (code === "JOB_DISPATCH_FAILED") return copy.errors.dispatch;
+  return copy.errors.request;
 }

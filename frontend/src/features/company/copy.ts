@@ -2,7 +2,7 @@ export const analysisCopy = {
   en: {
     eyebrow: "Research agent",
     title: "Build cited company intelligence",
-    description: "Download the latest 10-K, extract its business sections, verify claims, and prepare both languages.",
+    description: "Download the latest annual filing, extract its business sections, verify claims, and prepare both languages.",
     start: "Run agent analysis",
     retry: "Retry analysis",
     pending: "Submitting…",
@@ -11,6 +11,13 @@ export const analysisCopy = {
     limit: "Daily allowance used",
     reset: "Resets at",
     signIn: "Sign in for 10 daily analyses",
+    errors: {
+      annualFiling: "No supported annual filing (10-K or 20-F) was found.",
+      secUnavailable: "SEC filing data is temporarily unavailable.",
+      upstream: "The research service is temporarily unavailable.",
+      dispatch: "The analysis worker could not accept this job.",
+      request: "The analysis request could not be completed.",
+    },
     states: {
       idle: "Ready",
       queued: "Queued",
@@ -34,7 +41,7 @@ export const analysisCopy = {
   zh: {
     eyebrow: "研究 Agent",
     title: "生成带引用的公司研究",
-    description: "下载最新 10-K，提取业务章节，核验结论，并生成中英文版本。",
+    description: "下载最新年度申报文件，提取业务章节，核验结论，并生成中英文版本。",
     start: "运行 Agent 分析",
     retry: "重试分析",
     pending: "正在提交…",
@@ -43,6 +50,13 @@ export const analysisCopy = {
     limit: "今日额度已用完",
     reset: "重置时间",
     signIn: "登录后每天可分析 10 次",
+    errors: {
+      annualFiling: "未找到支持的年度申报文件（10-K 或 20-F）。",
+      secUnavailable: "SEC 申报数据暂时不可用。",
+      upstream: "研究服务暂时不可用。",
+      dispatch: "分析 worker 暂时无法接收该任务。",
+      request: "分析请求未能完成。",
+    },
     states: {
       idle: "准备就绪",
       queued: "已排队",
@@ -163,6 +177,13 @@ export const companyPageCopy = {
         web: "Checking current web evidence",
         compose: "Composing cited answer",
         verify: "Preparing citations and sources",
+      },
+      progress: {
+        label: "Research progress",
+        elapsedPrefix: "Researching for",
+        elapsedSuffix: "s",
+        complete: "Completed",
+        active: "In progress",
       },
       sections: {
         directConclusion: "Direct conclusion",
@@ -447,6 +468,13 @@ export const companyPageCopy = {
         web: "正在核查最新网页证据",
         compose: "正在生成带引用回答",
         verify: "正在整理引用与来源",
+      },
+      progress: {
+        label: "研究进度",
+        elapsedPrefix: "已研究",
+        elapsedSuffix: " 秒",
+        complete: "已完成",
+        active: "进行中",
       },
       sections: {
         directConclusion: "直接结论",

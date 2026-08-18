@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 Confidence = Literal["High", "Medium", "Low"]
 EvidenceCoverage = Literal["complete", "partial", "insufficient_evidence"]
 Locale = Literal["en", "zh"]
+AnnualFilingForm = Literal["10-K", "20-F"]
 CATEGORY_FIELDS = (
     "core_businesses",
     "revenue_engines",
@@ -114,7 +115,7 @@ class LocalizedIntelligence(VerifiedIntelligence):
 
 class PublicCitation(BaseModel):
     id: str
-    filing_type: Literal["10-K"] = "10-K"
+    filing_type: AnnualFilingForm
     filing_date: date
     section: str
     source_anchor: str
@@ -125,7 +126,7 @@ class PublicCitation(BaseModel):
 class IntelligenceResponse(BaseModel):
     snapshot_id: str
     symbol: str
-    filing_type: Literal["10-K"] = "10-K"
+    filing_type: AnnualFilingForm
     filing_date: date
     filing_url: str
     evidence_coverage: EvidenceCoverage

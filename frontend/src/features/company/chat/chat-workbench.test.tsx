@@ -155,6 +155,17 @@ describe("ChatWorkbench", () => {
       screen.getByRole("button", { name: companyPageCopy.en.chat.send }),
     );
 
+    const progress = await screen.findByRole("region", {
+      name: companyPageCopy.en.chat.progress.label,
+    });
+    const routeStep = screen.getByText(companyPageCopy.en.chat.stages.route).closest("li");
+    const retrievalStep = screen.getByText(
+      companyPageCopy.en.chat.stages.retrieval,
+    ).closest("li");
+    expect(progress).toBeVisible();
+    expect(progress).toHaveTextContent(/Researching for \d+s/);
+    expect(routeStep).toHaveClass("is-complete");
+    expect(retrievalStep).toHaveAttribute("aria-current", "step");
     expect(await screen.findByText(companyPageCopy.en.chat.stages.retrieval)).toBeVisible();
     expect(
       await screen.findByRole("heading", {
@@ -173,6 +184,9 @@ describe("ChatWorkbench", () => {
       "href",
       "https://www.sec.gov/Archives/aapl-10-k.htm",
     );
+    expect(
+      screen.queryByRole("region", { name: companyPageCopy.en.chat.progress.label }),
+    ).toBeNull();
     expect(screen.getByText("Evidence coverage: Complete source coverage")).toBeVisible();
     const sourcesSummary = screen.getByText(companyPageCopy.en.chat.sources);
     expect(sourcesSummary.closest("details")).not.toBeNull();
@@ -561,6 +575,10 @@ function answerStream(completed: Promise<void>) {
           encoder.encode(
             frame({ type: "start", messageId: UUIDS.assistant }) +
               frame({ type: "data-accepted", data: acceptedQuota() }) +
+              frame({
+                type: "data-stage",
+                data: { stage: "route", status_key: "chat.stage.route" },
+              }) +
               frame({
                 type: "data-stage",
                 data: { stage: "retrieval", status_key: "chat.stage.retrieval" },

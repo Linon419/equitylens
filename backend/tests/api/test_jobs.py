@@ -54,6 +54,19 @@ def test_sync_job_status_and_quota_are_guest_scoped(phase_2_api) -> None:
     assert quota.json()["remaining"] == 1
 
 
+def test_sync_accepts_foreign_issuer_annual_filing(phase_2_api) -> None:
+    response = phase_2_api.client.post(
+        "/api/v1/companies/BABA/sync",
+        headers=guest_headers(GUEST_ONE),
+    )
+
+    assert response.status_code == 202
+    payload = response.json()
+    assert payload["status"] == "accepted"
+    assert payload["job"]["company_symbol"] == "BABA"
+    assert payload["quota"]["remaining"] == 1
+
+
 def test_dispatch_failure_can_retry_without_consuming_quota(phase_2_api) -> None:
     headers = guest_headers(GUEST_ONE)
     phase_2_api.jobs.fail = True

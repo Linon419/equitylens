@@ -1,12 +1,14 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.jobs.pipeline import CompanyIntelligencePipeline
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
+from app.models.research_model import Filing
 from app.providers.sec import FilingContent
 from app.research.schemas import (
     IntelligenceClaim,
@@ -20,11 +22,19 @@ SEC_FIXTURES = Path(__file__).parents[1] / "fixtures" / "sec"
 
 
 class PipelineSecProvider:
-    def __init__(self) -> None:
+    def __init__(self, *, annual_form: str = "10-K") -> None:
         self.download_calls = 0
+        self.annual_form = annual_form
 
     async def get_submissions(self, cik: str) -> dict:
-        return json.loads((SEC_FIXTURES / "aapl_submissions.json").read_text())
+        payload = json.loads((SEC_FIXTURES / "aapl_submissions.json").read_text())
+        if self.annual_form == "20-F":
+            recent = payload["filings"]["recent"]
+            recent["form"] = [
+                "20-F" if form == "10-K" else form
+                for form in recent["form"]
+            ]
+        return payload
 
     async def download_filing(self, filing) -> FilingContent:
         self.download_calls += 1
@@ -129,3 +139,62 @@ async def test_pipeline_runs_in_order_and_reuses_completed_steps(
     assert generator.generate_calls == 1
     assert generator.verify_calls == 1
     assert generator.locales == ["en", "zh"]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_downloads_foreign_issuer_annual_filing(
+    job_session: Session,
+) -> None:
+    company = Company(
+        symbol="BABA",
+        cik="0001577552",
+        name="Alibaba Group Holding Limited",
+        exchange="NYSE",
+    )
+    job_session.add(company)
+    job_session.commit()
+    job_session.refresh(company)
+    job = IngestionJob(
+        company_id=company.id,
+        requested_by_type="guest",
+        requested_by_hash="guest-hash",
+        deduplication_key="foreign-pipeline-test",
+        state="queued",
+        current_step="queued",
+    )
+    job_session.add(job)
+    job_session.commit()
+    job_session.refresh(job)
+    pipeline = CompanyIntelligencePipeline(
+        job_session,
+        PipelineSecProvider(annual_form="20-F"),
+        PipelineGenerator(),
+        schema_version="v1",
+        prompt_version="p1",
+    )
+
+    await pipeline.download(job.id)
+
+    filing = job_session.exec(
+        select(Filing).where(Filing.company_id == company.id)
+    ).one()
+    assert filing.form == "20-F"
+
+    job_session.add(
+        Filing(
+            company_id=company.id,
+            accession_number="0001577552-26-000001",
+            form="10-Q",
+            fiscal_period="Q1 2026",
+            filed_at=date(2026, 8, 1),
+            report_date=date(2026, 6, 30),
+            primary_document="baba-20260630.htm",
+            source_url="https://example.com/baba-20260630.htm",
+        )
+    )
+    job_session.commit()
+
+    await pipeline.parse(job.id)
+
+    job_session.refresh(job)
+    assert job.state == "parsing"

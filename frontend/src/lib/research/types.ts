@@ -115,7 +115,7 @@ export interface IntelligenceClaim {
 
 export interface Citation {
   id: string;
-  filing_type: "10-K";
+  filing_type: "10-K" | "20-F";
   filing_date: string;
   section: string;
   source_anchor: string;
@@ -146,7 +146,7 @@ export interface IntelligenceContent {
 export interface IntelligenceResponse {
   snapshot_id: string;
   symbol: string;
-  filing_type: "10-K";
+  filing_type: "10-K" | "20-F";
   filing_date: string;
   filing_url: string;
   evidence_coverage: EvidenceCoverage;

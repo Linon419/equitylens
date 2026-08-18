@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from sqlmodel import Session, select
 
 from app.models.company_model import Company
@@ -79,8 +80,10 @@ def test_company_financials_return_four_years_and_ttm(phase_2_api) -> None:
     assert revenue["ttm"]["value"] == "401000000000.0000"
 
 
+@pytest.mark.parametrize("filing_form", ["10-K", "20-F"])
 def test_company_intelligence_returns_localized_verified_citations(
     phase_2_api,
+    filing_form: str,
 ) -> None:
     phase_2_api.client.get("/api/v1/companies/AAPL")
     with Session(phase_2_api.engine) as session:
@@ -90,7 +93,7 @@ def test_company_intelligence_returns_localized_verified_citations(
         filing = Filing(
             company_id=company.id,
             accession_number="0000320193-25-000079",
-            form="10-K",
+            form=filing_form,
             fiscal_period="FY2025",
             filed_at=date(2025, 10, 31),
             report_date=date(2025, 9, 27),
@@ -158,7 +161,8 @@ def test_company_intelligence_returns_localized_verified_citations(
     assert response.status_code == 200
     payload = response.json()
     assert payload["content"]["core_businesses"][0]["claim_id"] == "business-1"
-    assert payload["citations"][0]["filing_type"] == "10-K"
+    assert payload["filing_type"] == filing_form
+    assert payload["citations"][0]["filing_type"] == filing_form
     assert payload["citations"][0]["source_url"].endswith("#item-1-business")
 
 

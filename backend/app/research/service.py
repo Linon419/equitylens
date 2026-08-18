@@ -78,6 +78,7 @@ def get_public_intelligence(
         citations.append(
             PublicCitation(
                 id=citation.citation_id,
+                filing_type=filing.form,
                 filing_date=filing.filed_at,
                 section=section.heading,
                 source_anchor=section.source_anchor,
@@ -88,6 +89,7 @@ def get_public_intelligence(
     return IntelligenceResponse(
         snapshot_id=str(snapshot.id),
         symbol=company.symbol,
+        filing_type=filing.form,
         filing_date=filing.filed_at,
         filing_url=filing.source_url,
         evidence_coverage=content.evidence_coverage,

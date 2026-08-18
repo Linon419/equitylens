@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { sortChatMessages, timestampMilliseconds } from "./ui-messages";
+import {
+  liveStages,
+  sortChatMessages,
+  timestampMilliseconds,
+  type ResearchUIMessage,
+} from "./ui-messages";
 import type { ChatMessage } from "./types";
 
 const message = (overrides: Partial<ChatMessage>): ChatMessage => ({
@@ -57,5 +62,31 @@ describe("chat timestamps", () => {
       "user",
       "assistant",
     ]);
+  });
+});
+
+describe("live research stages", () => {
+  it("keeps arrival order and removes repeated stage events", () => {
+    const liveMessage: ResearchUIMessage = {
+      id: "00000000-0000-4000-8000-000000000030",
+      role: "assistant",
+      metadata: {},
+      parts: [
+        {
+          type: "data-stage",
+          data: { stage: "route", status_key: "chat.stage.route" },
+        },
+        {
+          type: "data-stage",
+          data: { stage: "retrieval", status_key: "chat.stage.retrieval" },
+        },
+        {
+          type: "data-stage",
+          data: { stage: "retrieval", status_key: "chat.stage.retrieval" },
+        },
+      ],
+    };
+
+    expect(liveStages(liveMessage)).toEqual(["route", "retrieval"]);
   });
 });

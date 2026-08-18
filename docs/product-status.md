@@ -11,8 +11,8 @@ Release stage: Phase 2 beta
    market cap, EPS, trailing P/E, forward P/E, and source timestamps.
 4. SEC Company Facts supplies four fiscal years plus TTM for revenue, net
    income, operating cash flow, capital expenditure, and free cash flow.
-5. The research Agent retrieves the latest 10-K and moves through durable
-   download, parse, analyze, verify, and localize states.
+5. The research Agent retrieves the latest annual filing (10-K or 20-F) and
+   moves through durable download, parse, analyze, verify, and localize states.
 6. Key businesses retain citation IDs, filing sections, capped excerpts, and
    source links.
 7. The supply-chain Agent plans official sources, extracts relationships,
@@ -27,8 +27,8 @@ Release stage: Phase 2 beta
 10. Retryable graph failures refund quota idempotently and preserve the latest
     published graph during refresh.
 11. Google users can persist and remove watchlist companies.
-12. Investors can open a company-scoped research panel, prepare the latest 10-K
-    index at zero quota cost, and ask questions in English or Chinese.
+12. Investors can open a company-scoped research panel, prepare the latest
+    annual filing index at zero quota cost, and ask questions in English or Chinese.
 13. DeepSeek routes conversation, clarification, and research turns, resolves
     follow-ups from history, selects relevant market-analysis playbooks, and
     sends research questions through filing full-text, vector retrieval, Yahoo
@@ -47,7 +47,7 @@ Release stage: Phase 2 beta
 | Backend | FastAPI, SQLModel, Alembic, provider contracts |
 | Market context | Yahoo development adapter with cache and stale fallback |
 | Financials | SEC XBRL Company Facts mapping with annual/TTM provenance |
-| Filings | Latest 10-K selection, compressed artifact persistence, section parsing |
+| Filings | Latest annual filing selection (10-K or 20-F), compressed artifact persistence, section parsing |
 | Intelligence | Structured generation, verification, localization invariants, citations |
 | Supply-chain graph | AI source planning/extraction/verification/localization plus deterministic publication gates |
 | Graph evidence | Private S3/MinIO or Vercel Blob artifacts with public capped excerpts |

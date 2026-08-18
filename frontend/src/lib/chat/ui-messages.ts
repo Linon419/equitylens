@@ -80,11 +80,18 @@ export function messageText(message: ResearchUIMessage): string {
     .join("");
 }
 
-export function liveStage(
+export function liveStages(
   message: ResearchUIMessage,
-): StagePayload["stage"] | null {
-  const parts = message.parts.filter((part) => part.type === "data-stage");
-  return parts.at(-1)?.data.stage ?? null;
+): StagePayload["stage"][] {
+  const seen = new Set<StagePayload["stage"]>();
+  const stages: StagePayload["stage"][] = [];
+  for (const part of message.parts) {
+    if (part.type === "data-stage" && !seen.has(part.data.stage)) {
+      seen.add(part.data.stage);
+      stages.push(part.data.stage);
+    }
+  }
+  return stages;
 }
 
 export function liveSections(message: ResearchUIMessage): ChatSections {
