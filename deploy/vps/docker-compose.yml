@@ -2,7 +2,8 @@ name: equitylens-vps
 
 x-backend: &backend
   build:
-    context: ../../backend
+    context: ../..
+    dockerfile: backend/Dockerfile
   env_file: .env
   restart: unless-stopped
 
@@ -46,7 +47,8 @@ services:
   migrate:
     <<: *backend
     build:
-      context: ../../backend
+      context: ../..
+      dockerfile: backend/Dockerfile
       target: api
     command: ["alembic", "upgrade", "head"]
     depends_on:
@@ -57,7 +59,8 @@ services:
   api:
     <<: *backend
     build:
-      context: ../../backend
+      context: ../..
+      dockerfile: backend/Dockerfile
       target: api
     environment:
       REDIS_URL: redis://redis:6379/0
@@ -74,7 +77,8 @@ services:
   worker:
     <<: *backend
     build:
-      context: ../../backend
+      context: ../..
+      dockerfile: backend/Dockerfile
       target: worker
     environment:
       REDIS_URL: redis://redis:6379/0

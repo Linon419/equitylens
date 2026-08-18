@@ -109,6 +109,17 @@ def test_root_docker_context_excludes_environment_secrets() -> None:
     assert {"!.env.example", "!**/.env.example"} <= entries
 
 
+def test_vps_backend_build_uses_repository_context() -> None:
+    compose = yaml.safe_load(
+        (ROOT / "deploy" / "vps" / "docker-compose.yml").read_text()
+    )
+
+    for service_name in ("migrate", "api", "worker"):
+        build = compose["services"][service_name]["build"]
+        assert build["context"] == "../.."
+        assert build["dockerfile"] == "backend/Dockerfile"
+
+
 def test_migration_runtime_includes_alembic() -> None:
     pyproject = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text())
     package = json.loads((ROOT / "frontend" / "package.json").read_text())
