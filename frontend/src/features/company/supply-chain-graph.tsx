@@ -32,10 +32,7 @@ import {
 import { isTerminalGraphJob, useSupplyChainResearch } from "./use-supply-chain-research";
 import type { Locale } from "@/lib/i18n";
 import type { SelectedChatContext } from "@/lib/chat/types";
-import {
-  type QuotaStatus,
-  type SupplyChainGraphResponse,
-} from "@/lib/research/types";
+import type { SupplyChainGraphResponse } from "@/lib/research/types";
 
 const nodeTypes = { supplyChain: SupplyChainNode } as NodeTypes;
 const edgeTypes = { supplyChain: SupplyChainEdge } as EdgeTypes;
@@ -45,21 +42,17 @@ type Selection = { type: "node" | "edge"; id: string } | null;
 export function SupplyChainGraph({
   copy,
   graph: initialGraph,
-  initialQuota,
   locale,
   onAskContext,
   onCenterCompany,
-  onQuotaChange,
   symbol,
   unavailable = false,
 }: {
   copy: CompanyPageCopy["graph"];
   graph: SupplyChainGraphResponse | null;
-  initialQuota?: QuotaStatus;
   locale: Locale;
   onAskContext?: (context: SelectedChatContext) => void;
   onCenterCompany?: (symbol: string) => void | Promise<void>;
-  onQuotaChange?: (quota: QuotaStatus) => void;
   symbol: string;
   unavailable?: boolean;
 }) {
@@ -73,7 +66,7 @@ export function SupplyChainGraph({
     retryGraph,
     startGraph,
     verifyEdge,
-  } = useSupplyChainResearch({ initialGraph, initialQuota, locale, onQuotaChange, symbol });
+  } = useSupplyChainResearch({ initialGraph, locale, symbol });
   const [selection, setSelection] = useState<Selection>(null);
   const [showPotential, setShowPotential] = useState(false);
   const [view, setView] = useState<"graph" | "list">(() => defaultView());

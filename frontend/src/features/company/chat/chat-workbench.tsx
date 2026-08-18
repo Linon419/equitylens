@@ -37,7 +37,7 @@ export function ChatWorkbench({
   locale: ChatLocale;
   onClose: () => void;
   onContextConsumed?: () => void;
-  onReadinessNavigate?: (action: "company_analysis" | "supply_chain_graph") => void;
+  onReadinessNavigate?: (action: "supply_chain_graph") => void;
   open: boolean;
   pendingContext?: SelectedChatContext | null;
   evidencePreparation?: CompanyEvidencePreparation;

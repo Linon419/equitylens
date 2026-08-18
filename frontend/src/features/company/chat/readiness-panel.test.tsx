@@ -24,7 +24,7 @@ describe("ReadinessPanel", () => {
         preparing={false}
         readiness={{
           company_symbol: "AAPL",
-          intelligence: { state: "ready", action: null },
+          intelligence: { state: "missing", action: "company_analysis" },
           filing_text: { state: "ready", action: null },
           filing_index: { state: "missing", action: "filing_index" },
           supply_chain_graph: { state: "failed", action: "supply_chain_graph" },
@@ -35,6 +35,8 @@ describe("ReadinessPanel", () => {
 
     await user.click(screen.getByText(companyPageCopy.en.chat.readiness.title));
     expect(screen.getByText(companyPageCopy.en.chat.readiness.resources.intelligence)).toBeVisible();
+    expect(screen.getByText(companyPageCopy.en.chat.readiness.states.on_demand)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /company analysis/i })).toBeNull();
     expect(screen.getAllByText(companyPageCopy.en.chat.readiness.states.failed).length).toBeGreaterThan(0);
     expect(screen.getByText(companyPageCopy.en.chat.readiness.automatic)).toBeVisible();
     expect(screen.getAllByText(companyPageCopy.en.chat.readiness.coreStates.failed).length)

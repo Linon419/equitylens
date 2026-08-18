@@ -173,7 +173,7 @@ describe("ChatWorkbench", () => {
       }),
     ).toBeVisible();
     expect(screen.getByText("Margins benefited from services mix.")).toBeVisible();
-    expect(screen.getByText("1 message remaining")).toBeVisible();
+    expect(screen.getByText("1 research question remaining")).toBeVisible();
     expect(screen.getByRole("textbox")).toBeDisabled();
 
     finish();

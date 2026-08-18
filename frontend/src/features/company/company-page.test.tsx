@@ -13,7 +13,6 @@ import {
   financialsFixture,
   intelligenceFixture,
   marketFixture,
-  quotaFixture,
   supplyChainGraphCachedFixture,
 } from "./test-fixtures";
 
@@ -70,6 +69,39 @@ describe("CompanyPage", () => {
     expect(screen.getByText(companyPageCopy.en.loading)).toBeVisible();
   });
 
+  it("reads a cached snapshot without starting missing research", async () => {
+    const pending = new Promise<Response>(() => undefined);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async (input) => {
+        const requestUrl = String(input);
+        if (requestUrl.includes("/intelligence")) {
+          return Response.json(
+            { code: "INTELLIGENCE_NOT_FOUND" },
+            { status: 404 },
+          );
+        }
+        return pending;
+      },
+    );
+
+    render(
+      <CompanyPage
+        copy={companyPageCopy.en}
+        initialCompany={companyFixture}
+        locale="en-US"
+        symbol="AAPL"
+      />,
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/research/companies/AAPL/intelligence?locale=en",
+      expect.objectContaining({ cache: "no-store" }),
+    ));
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls).not.toContain("/api/research/agent-quota");
+    expect(urls).not.toContain("/api/research/companies/AAPL/sync");
+  });
+
   it("loads independent company resources and marks stale market data", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(fetchFixture);
@@ -91,7 +123,6 @@ describe("CompanyPage", () => {
         "/api/research/companies/AAPL/financials",
         "/api/research/companies/AAPL/intelligence?locale=en",
         "/api/research/companies/AAPL/supply-chain-graph?locale=en&evidence=verified%2Cpotential",
-        "/api/research/agent-quota",
       ]),
     );
     expect(screen.getByText(/Stale market data/)).toBeVisible();
@@ -149,7 +180,6 @@ describe("CompanyPage", () => {
       const path = String(url);
       if (path.endsWith("/companies/AAPL")) return Response.json(companyFixture);
       if (path.endsWith("/financials")) return Response.json(financialsFixture);
-      if (path.endsWith("/agent-quota")) return Response.json(quotaFixture);
       return new Response(null, { status: 404 });
     });
 
@@ -161,7 +191,7 @@ describe("CompanyPage", () => {
     await waitFor(() =>
       expect(screen.getAllByText("Data unavailable").length).toBeGreaterThan(0),
     );
-    expect(screen.getByText("Run the research agent to build cited intelligence.")).toBeVisible();
+    expect(screen.queryByText(/Cited research/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Build this company’s cited market map" })).toBeVisible();
   });
 
@@ -172,7 +202,6 @@ describe("CompanyPage", () => {
       if (path.endsWith("/market")) return Response.json(marketFixture);
       if (path.endsWith("/financials")) return Response.json(financialsFixture);
       if (path.includes("/intelligence")) return Response.json(intelligenceFixture);
-      if (path.endsWith("/agent-quota")) return Response.json(quotaFixture);
       return new Response(null, { status: 404 });
     });
 
@@ -184,7 +213,7 @@ describe("CompanyPage", () => {
   });
 
   it("treats missing intelligence as an Agent-ready empty state", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       const path = String(url);
       if (path.endsWith("/companies/AAPL")) return Response.json(companyFixture);
       if (path.endsWith("/market")) return Response.json(marketFixture);
@@ -195,15 +224,16 @@ describe("CompanyPage", () => {
       if (path.includes("/supply-chain-graph")) {
         return Response.json(supplyChainGraphCachedFixture);
       }
-      if (path.endsWith("/agent-quota")) return Response.json(quotaFixture);
       return new Response(null, { status: 500 });
     });
 
     render(<CompanyPage copy={companyPageCopy.en} locale="en-US" symbol="AAPL" />);
 
-    expect(
-      await screen.findByText("Run the research agent to build cited intelligence."),
-    ).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "AI supply-chain graph" })).toBeVisible();
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls).not.toContain("/api/research/agent-quota");
+    expect(urls).not.toContain("/api/research/companies/AAPL/sync");
+    expect(screen.queryByText(/Cited research/)).toBeNull();
     expect(screen.queryByText(companyPageCopy.en.partialLoad)).toBeNull();
   });
 });
@@ -238,6 +268,5 @@ async function fetchFixture(input: RequestInfo | URL) {
   if (url.endsWith("/financials")) return Response.json(financialsFixture);
   if (url.includes("/intelligence")) return Response.json(intelligenceFixture);
   if (url.includes("/supply-chain-graph")) return Response.json(supplyChainGraphCachedFixture);
-  if (url.endsWith("/agent-quota")) return Response.json(quotaFixture);
   return new Response(null, { status: 404 });
 }

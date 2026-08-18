@@ -11,10 +11,11 @@ Release stage: Phase 2 beta
    market cap, EPS, trailing P/E, forward P/E, and source timestamps.
 4. SEC Company Facts supplies four fiscal years plus TTM for revenue, net
    income, operating cash flow, capital expenditure, and free cash flow.
-5. The research Agent retrieves the latest annual filing (10-K or 20-F) and
-   moves through durable download, parse, analyze, verify, and localize states.
-6. Key businesses retain citation IDs, filing sections, capped excerpts, and
-   source links.
+5. The company page reads a cached research snapshot when one exists. A missing
+   snapshot adds zero Agent-quota request and zero background generation job;
+   market, financial, graph, filing, and chat evidence remain available.
+6. Cached key-business research retains citation IDs, filing sections, capped
+   excerpts, and source links without exposing a separate generation control.
 7. The supply-chain Agent plans official sources, extracts relationships,
    resolves entities, verifies evidence, localizes labels, and publishes a
    25–40 node graph.
@@ -22,13 +23,14 @@ Release stage: Phase 2 beta
    excerpts, evidence URLs, upstream/downstream layers, and related public
    companies that can become the next research center.
 9. Visitors receive two accepted Agent jobs per UTC day across the shared
-   intelligence and graph quota pool. Authenticated users receive ten. Active
-   jobs and cached graph snapshots cost zero additional units.
+   intelligence and graph quota pool. Authenticated users receive ten. The
+   browser requests this quota lazily after a graph action or from a cached graph.
 10. Retryable graph failures refund quota idempotently and preserve the latest
     published graph during refresh.
 11. Google users can persist and remove watchlist companies.
 12. Investors can open a company-scoped research panel, prepare the latest
-    annual filing index at zero quota cost, and ask questions in English or Chinese.
+    annual filing index at zero quota cost, synthesize company context on demand,
+    and ask questions in English or Chinese.
 13. DeepSeek routes conversation, clarification, and research turns, resolves
     follow-ups from history, selects relevant market-analysis playbooks, and
     sends research questions through filing full-text, vector retrieval, Yahoo
@@ -54,7 +56,7 @@ Release stage: Phase 2 beta
 | Research chat | Available: model-directed routing, 11 market-analysis playbooks, Yahoo-derived evidence, hybrid filing retrieval, Agent-selected web evidence, SSE, and citation-source binding |
 | Jobs | Database state machine with Vercel Workflow and Redis/RQ adapters |
 | Identity | Signed guest principal, rotating Google sessions, same-origin BFF |
-| Quality | Backend suite, 170 frontend tests, production build, and 19 Playwright journeys |
+| Quality | Backend suite, 192 frontend tests, production build, and 19 Playwright journeys |
 
 ## Release validation (Docker host gate pending)
 

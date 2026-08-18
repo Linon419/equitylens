@@ -6,7 +6,7 @@ import type { ChatReadiness, ChatReadinessResource } from "@/lib/chat/types";
 import type { IngestionJob } from "@/lib/research/types";
 import type { CompanyChatCopy } from "../copy";
 
-type ReadinessAction = "company_analysis" | "filing_index" | "supply_chain_graph";
+type ReadinessAction = "filing_index" | "supply_chain_graph";
 export function ReadinessPanel({
   copy,
   failed,
@@ -50,7 +50,7 @@ export function ReadinessPanel({
     [copy.readiness.resources.filingIndex, filingIndex],
   ];
   const enrichmentRows: Array<[string, ChatReadinessResource]> = [
-    [copy.readiness.resources.intelligence, readiness.intelligence],
+    [copy.readiness.resources.intelligence, effectiveIntelligence(readiness.intelligence)],
     [copy.readiness.resources.graph, readiness.supply_chain_graph],
   ];
   const coreState = coreRows.every(([, resource]) => resource.state === "ready")
@@ -86,13 +86,6 @@ export function ReadinessPanel({
           label={copy.readiness.groups.enrichment}
           rows={enrichmentRows}
           renderAction={(resource) => {
-            if (resource.action === "company_analysis") {
-              return (
-                <button type="button" onClick={() => onNavigate("company_analysis")}>
-                  {copy.readiness.startAnalysis}
-                </button>
-              );
-            }
             if (resource.action === "supply_chain_graph") {
               return (
                 <button type="button" onClick={() => onNavigate("supply_chain_graph")}>
@@ -117,6 +110,11 @@ export function ReadinessPanel({
       </div>
     </details>
   );
+}
+
+function effectiveIntelligence(resource: ChatReadinessResource): ChatReadinessResource {
+  if (resource.state === "ready" || resource.state === "running") return resource;
+  return { state: "on_demand", action: null };
 }
 
 function ReadinessGroup({

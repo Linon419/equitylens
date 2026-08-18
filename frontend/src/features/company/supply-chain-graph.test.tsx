@@ -174,9 +174,8 @@ describe("SupplyChainGraph", () => {
     expect(screen.getByRole("button", { name: /Select Apple Inc\./i })).toBeVisible();
   });
 
-  it("submits initial graph generation and updates quota", async () => {
+  it("submits initial graph generation with its returned quota", async () => {
     const user = userEvent.setup();
-    const onQuotaChange = vi.fn();
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         status: "accepted",
@@ -186,7 +185,7 @@ describe("SupplyChainGraph", () => {
         quota: { ...quotaFixture, remaining: 1 },
       }),
     );
-    renderGraph({ graph: null, onQuotaChange });
+    renderGraph({ graph: null });
 
     await user.click(screen.getByRole("button", { name: "Generate graph" }));
 
@@ -197,7 +196,6 @@ describe("SupplyChainGraph", () => {
         method: "POST",
       }),
     );
-    expect(onQuotaChange).toHaveBeenCalledWith(expect.objectContaining({ remaining: 1 }));
     expect(await screen.findByRole("status")).toHaveTextContent("Queued");
   });
 
@@ -362,14 +360,13 @@ describe("SupplyChainGraph", () => {
 
   it("keeps a failed initial job retryable and refreshes refunded quota", async () => {
     vi.useFakeTimers();
-    const onQuotaChange = vi.fn();
     const failedJob = {
       ...jobFixture,
       state: "failed" as const,
       result_kind: "supply_chain_graph" as const,
       retry_eligible: true,
     };
-    vi.spyOn(globalThis, "fetch")
+    const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         Response.json({
           status: "accepted",
@@ -386,7 +383,7 @@ describe("SupplyChainGraph", () => {
       .mockResolvedValueOnce(
         Response.json({ ...quotaFixture, used: 0, remaining: 2 }),
       );
-    renderGraph({ graph: null, onQuotaChange });
+    renderGraph({ graph: null });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Generate graph" }));
@@ -397,21 +394,28 @@ describe("SupplyChainGraph", () => {
     expect(
       screen.getByRole("button", { name: "Retry graph research" }),
     ).toBeVisible();
-    expect(onQuotaChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ remaining: 2 }),
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/research/agent-quota",
+      expect.objectContaining({ cache: "no-store" }),
     );
   });
 
   it("reports quota exhaustion and exposes graph/list view controls", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      Response.json({ code: "DAILY_AGENT_LIMIT_REACHED" }, { status: 429 }),
-    );
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ code: "DAILY_AGENT_LIMIT_REACHED" }, { status: 429 }),
+      )
+      .mockResolvedValueOnce(Response.json({ ...quotaFixture, remaining: 0 }));
     renderGraph();
 
     expect(screen.getByRole("button", { name: "Fit graph" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Refresh graph" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Daily graph allowance used");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/research/agent-quota",
+      expect.objectContaining({ cache: "no-store" }),
+    );
     await user.click(screen.getByRole("button", { name: "Relationship list" }));
     expect(screen.getByRole("list", { name: "Supply-chain relationships" })).toBeVisible();
   });

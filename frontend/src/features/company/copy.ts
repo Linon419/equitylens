@@ -1,84 +1,3 @@
-export const analysisCopy = {
-  en: {
-    eyebrow: "Research agent",
-    title: "Build cited company intelligence",
-    description: "Download the latest annual filing, extract its business sections, verify claims, and prepare both languages.",
-    start: "Run agent analysis",
-    retry: "Retry analysis",
-    pending: "Submitting…",
-    remaining: "daily analyses remaining",
-    failed: "Analysis failed",
-    limit: "Daily allowance used",
-    reset: "Resets at",
-    signIn: "Sign in for 10 daily analyses",
-    errors: {
-      annualFiling: "No supported annual filing (10-K or 20-F) was found.",
-      secUnavailable: "SEC filing data is temporarily unavailable.",
-      upstream: "The research service is temporarily unavailable.",
-      dispatch: "The analysis worker could not accept this job.",
-      request: "The analysis request could not be completed.",
-    },
-    states: {
-      idle: "Ready",
-      queued: "Queued",
-      preparing: "Preparing filing",
-      downloading: "Downloading filing",
-      parsing: "Parsing filing",
-      chunking: "Chunking filing",
-      embedding: "Embedding filing",
-      indexing: "Indexing filing",
-      analyzing: "Analyzing business",
-      collecting: "Collecting official sources",
-      extracting: "Extracting supply-chain entities",
-      resolving: "Resolving company identities",
-      verifying: "Verifying evidence",
-      localizing: "Preparing languages",
-      completed: "Analysis complete",
-      failed: "Analysis failed",
-      retrying: "Retrying",
-    },
-  },
-  zh: {
-    eyebrow: "研究 Agent",
-    title: "生成带引用的公司研究",
-    description: "下载最新年度申报文件，提取业务章节，核验结论，并生成中英文版本。",
-    start: "运行 Agent 分析",
-    retry: "重试分析",
-    pending: "正在提交…",
-    remaining: "次今日分析剩余",
-    failed: "分析失败",
-    limit: "今日额度已用完",
-    reset: "重置时间",
-    signIn: "登录后每天可分析 10 次",
-    errors: {
-      annualFiling: "未找到支持的年度申报文件（10-K 或 20-F）。",
-      secUnavailable: "SEC 申报数据暂时不可用。",
-      upstream: "研究服务暂时不可用。",
-      dispatch: "分析 worker 暂时无法接收该任务。",
-      request: "分析请求未能完成。",
-    },
-    states: {
-      idle: "准备就绪",
-      queued: "已排队",
-      preparing: "正在准备财报",
-      downloading: "正在下载财报",
-      parsing: "正在解析财报",
-      chunking: "正在切分财报",
-      embedding: "正在生成向量",
-      indexing: "正在建立索引",
-      analyzing: "正在分析业务",
-      collecting: "正在收集官方资料",
-      extracting: "正在提取产业链实体",
-      resolving: "正在解析公司身份",
-      verifying: "正在核验证据",
-      localizing: "正在生成双语内容",
-      completed: "分析完成",
-      failed: "分析失败",
-      retrying: "正在重试",
-    },
-  },
-} as const;
-
 export const companyPageCopy = {
   en: {
     loading: "Loading company research…",
@@ -87,7 +6,6 @@ export const companyPageCopy = {
     notFoundDescription: "This US ticker is unavailable in the current SEC company universe.",
     primaryUnavailable: "Company data unavailable",
     unavailable: "Data unavailable",
-    noIntelligence: "Run the research agent to build cited intelligence.",
     partialLoad: "Some secondary data could not be loaded. Available evidence remains visible.",
     header: {
       add: "Add to watchlist",
@@ -128,11 +46,11 @@ export const companyPageCopy = {
       selectedContext: "Selected page context",
       removeContext: "Remove context",
       clearContext: "Clear context",
-      quotaRemaining: "message remaining",
-      quotaRemainingPlural: "messages remaining",
+      quotaRemaining: "research question remaining",
+      quotaRemainingPlural: "research questions remaining",
       quotaReset: "Resets",
-      quotaUnavailable: "Chat allowance unavailable",
-      quotaUsed: "Daily chat allowance used",
+      quotaUnavailable: "Research Q&A allowance unavailable",
+      quotaUsed: "Daily research Q&A allowance used",
       disclaimer: "Research support only. Verify primary sources before making investment decisions.",
       loadingHistory: "Loading conversation…",
       sending: "Agent is researching…",
@@ -168,7 +86,7 @@ export const companyPageCopy = {
       errors: {
         load: "Research chat could not be loaded.",
         stream: "The answer stream was interrupted.",
-        quota: "Today’s chat allowance has been used.",
+        quota: "Today’s research Q&A allowance has been used.",
         generic: "The research Agent could not complete this answer.",
       },
       stages: {
@@ -201,7 +119,6 @@ export const companyPageCopy = {
         title: "Research readiness",
         zeroQuota: "Annual filing evidence prepares automatically and uses zero chat or Agent quota.",
         prepareIndex: "Retry annual filing preparation",
-        startAnalysis: "Start company analysis",
         generateGraph: "Generate supply-chain graph",
         automatic: "Automatic with each question",
         groups: {
@@ -215,7 +132,7 @@ export const companyPageCopy = {
           failed: "Action required",
         },
         resources: {
-          intelligence: "Structured intelligence",
+          intelligence: "Company context synthesis",
           filingText: "Latest annual filing text",
           filingIndex: "Annual filing search index",
           graph: "Supply-chain graph",
@@ -369,7 +286,6 @@ export const companyPageCopy = {
       underlying: "Underlying filing",
       confidence: "Overall confidence",
     },
-    analysis: analysisCopy.en,
   },
   zh: {
     loading: "正在载入公司研究…",
@@ -378,7 +294,6 @@ export const companyPageCopy = {
     notFoundDescription: "当前 SEC 公司范围中没有这个美股代码。",
     primaryUnavailable: "公司数据暂时不可用",
     unavailable: "数据暂时不可用",
-    noIntelligence: "运行研究 Agent，生成带引用的公司研究。",
     partialLoad: "部分辅助数据载入失败，已保留可用信息和证据。",
     header: {
       add: "加入自选股",
@@ -419,11 +334,11 @@ export const companyPageCopy = {
       selectedContext: "已选择的页面上下文",
       removeContext: "移除上下文",
       clearContext: "清空上下文",
-      quotaRemaining: "次对话剩余",
-      quotaRemainingPlural: "次对话剩余",
+      quotaRemaining: "次研究问答剩余",
+      quotaRemainingPlural: "次研究问答剩余",
       quotaReset: "重置时间",
-      quotaUnavailable: "对话额度暂不可用",
-      quotaUsed: "今日对话额度已用完",
+      quotaUnavailable: "研究问答额度暂不可用",
+      quotaUsed: "今日研究问答额度已用完",
       disclaimer: "内容仅供研究参考。投资决策前请核验一手来源。",
       loadingHistory: "正在载入对话记录…",
       sending: "Agent 正在研究…",
@@ -459,7 +374,7 @@ export const companyPageCopy = {
       errors: {
         load: "投研对话加载失败。",
         stream: "回答流已中断。",
-        quota: "今日对话额度已用完。",
+        quota: "今日研究问答额度已用完。",
         generic: "研究 Agent 未能完成该回答。",
       },
       stages: {
@@ -492,7 +407,6 @@ export const companyPageCopy = {
         title: "研究准备状态",
         zeroQuota: "年度报告证据会自动准备，且不消耗对话或 Agent 额度。",
         prepareIndex: "重试年度报告准备",
-        startAnalysis: "开始公司分析",
         generateGraph: "生成产业链图谱",
         automatic: "提问时自动获取",
         groups: {
@@ -506,7 +420,7 @@ export const companyPageCopy = {
           failed: "需要处理",
         },
         resources: {
-          intelligence: "结构化公司研究",
+          intelligence: "公司背景综合",
           filingText: "最新年度报告正文",
           filingIndex: "年度报告检索索引",
           graph: "产业链图谱",
@@ -655,7 +569,6 @@ export const companyPageCopy = {
       underlying: "底层财报",
       confidence: "整体置信度",
     },
-    analysis: analysisCopy.zh,
   },
 } as const;
 
@@ -670,5 +583,4 @@ type Widen<T> = T extends string
         : T;
 
 export type CompanyPageCopy = Widen<(typeof companyPageCopy)["en"]>;
-export type AnalysisCopy = Widen<(typeof analysisCopy)["en"]>;
 export type CompanyChatCopy = CompanyPageCopy["chat"];

@@ -9,7 +9,6 @@ import {
 } from "react";
 
 import { useSession } from "@/components/session-provider";
-import { AnalysisControl } from "./analysis-control";
 import { BusinessSummary } from "./business-summary";
 import { ChatWorkbench } from "./chat/chat-workbench";
 import { CitationPanel } from "./citation-panel";
@@ -29,7 +28,6 @@ import {
   type FinancialsResponse,
   type IntelligenceResponse,
   type MarketResponse,
-  type QuotaStatus,
   type SupplyChainGraphResponse,
 } from "@/lib/research/types";
 
@@ -45,7 +43,6 @@ type Resources = {
   financials?: FinancialsResponse;
   intelligence?: IntelligenceResponse;
   supplyChainGraph?: SupplyChainGraphResponse;
-  quota?: QuotaStatus;
   unavailable: string[];
 };
 
@@ -79,7 +76,6 @@ export function CompanyPage({
     locale: locale === "zh-CN" ? "zh-CN" : "en-US",
     symbol,
   });
-  const refreshEvidence = evidencePreparation.refresh;
   const [pendingChatContext, setPendingChatContext] =
     useState<SelectedChatContext | null>(null);
 
@@ -104,35 +100,24 @@ export function CompanyPage({
       });
     }
 
-    void loadSecondaryResources(symbol, language, controller.signal).then((secondary) => {
+    void loadCachedResearch(symbol, language, controller.signal).then((secondary) => {
       if (controller.signal.aborted) return;
-      setResources((current) => ({ ...current, ...secondary }));
+      setResources((current) => mergeResourceGroup(
+        current,
+        secondary,
+        ["intelligence"],
+      ));
+    });
+    void loadContextResources(symbol, language, controller.signal).then((secondary) => {
+      if (controller.signal.aborted) return;
+      setResources((current) => mergeResourceGroup(
+        current,
+        secondary,
+        ["market", "financials", "supplyChainGraph"],
+      ));
     });
     return () => controller.abort();
   }, [initialCompany, locale, symbol]);
-
-  const handleCompleted = useCallback(
-    (intelligence: IntelligenceResponse, quota: QuotaStatus) => {
-      setResources((current) => ({
-        ...current,
-        intelligence,
-        quota,
-        unavailable: current.unavailable.filter(
-          (resource) => resource !== "intelligence" && resource !== "quota",
-        ),
-      }));
-      void refreshEvidence();
-    },
-    [refreshEvidence],
-  );
-
-  const handleQuotaChange = useCallback((quota: QuotaStatus) => {
-    setResources((current) => ({
-      ...current,
-      quota,
-      unavailable: current.unavailable.filter((resource) => resource !== "quota"),
-    }));
-  }, []);
 
   const handleAskContext = useCallback((context: SelectedChatContext) => {
     setPendingChatContext(context);
@@ -140,13 +125,10 @@ export function CompanyPage({
   }, []);
 
   const handleReadinessNavigate = useCallback(
-    (action: "company_analysis" | "supply_chain_graph") => {
+    () => {
       setChatOverride(false);
-      const selector = action === "company_analysis"
-        ? ".analysis-control"
-        : ".supply-chain-section";
       window.setTimeout(() => {
-        const target = document.querySelector<HTMLElement>(selector);
+        const target = document.querySelector<HTMLElement>(".supply-chain-section");
         if (typeof target?.scrollIntoView === "function") {
           target.scrollIntoView({ behavior: "smooth", block: "start" });
         }
@@ -212,29 +194,21 @@ export function CompanyPage({
       </section>
 
       {intelligence ? (
-        <>
-          <BusinessSummary
-            citations={intelligence.citations}
-            claims={intelligence.content.core_businesses}
-            copy={copy.business}
-            onAskContext={handleAskContext}
-            onCitation={setSelectedCitation}
-            snapshotId={intelligence.snapshot_id}
-          />
-        </>
-      ) : (
-        <section className="company-section company-intelligence-empty">
-          <p>{copy.noIntelligence}</p>
-        </section>
-      )}
+        <BusinessSummary
+          citations={intelligence.citations}
+          claims={intelligence.content.core_businesses}
+          copy={copy.business}
+          onAskContext={handleAskContext}
+          onCitation={setSelectedCitation}
+          snapshotId={intelligence.snapshot_id}
+        />
+      ) : null}
 
       <SupplyChainGraph
         copy={copy.graph}
         graph={resources.supplyChainGraph ?? null}
-        initialQuota={resources.quota}
         locale={locale}
         onAskContext={handleAskContext}
-        onQuotaChange={handleQuotaChange}
         symbol={symbol}
         unavailable={resources.unavailable.includes("supplyChainGraph")}
       />
@@ -246,16 +220,6 @@ export function CompanyPage({
           locale={locale}
         />
       ) : null}
-
-      {resources.quota ? (
-        <AnalysisControl
-          copy={copy.analysis}
-          initialQuota={resources.quota}
-          locale={locale}
-          symbol={symbol}
-          onCompleted={handleCompleted}
-        />
-      ) : <UnavailableSection title={copy.analysis.title} message={copy.unavailable} />}
 
       {selectedCitation ? (
         <CitationPanel
@@ -392,7 +356,7 @@ function UnavailableSection({ title, message }: { title: string; message: string
 }
 
 class ResearchResponseError extends Error {
-  constructor(public status: number, public code?: string) {
+  constructor(public status: number) {
     super(`Research response failed: ${status}`);
   }
 }
@@ -410,9 +374,7 @@ async function loadResource<T>(
     response = await fetch(url, { cache: "no-store", signal });
   }
   if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { code?: unknown } | null;
-    const code = typeof payload?.code === "string" ? payload.code : undefined;
-    throw new ResearchResponseError(response.status, code);
+    throw new ResearchResponseError(response.status);
   }
   return parseResearchResponse(kind, await response.json()) as T;
 }
@@ -436,7 +398,25 @@ function fulfilled<T>(result: PromiseSettledResult<T>): T | undefined {
   return result.status === "fulfilled" ? result.value : undefined;
 }
 
-async function loadSecondaryResources(
+async function loadCachedResearch(
+  symbol: string,
+  language: "en" | "zh",
+  signal: AbortSignal,
+): Promise<Partial<Resources>> {
+  const [intelligence] = await Promise.allSettled([
+    loadResource<IntelligenceResponse>(
+      "intelligence",
+      `/api/research/companies/${symbol}/intelligence?locale=${language}`,
+      signal,
+    ),
+  ]);
+  return {
+    intelligence: fulfilled(intelligence),
+    unavailable: [],
+  };
+}
+
+async function loadContextResources(
   symbol: string,
   language: "en" | "zh",
   signal: AbortSignal,
@@ -444,37 +424,43 @@ async function loadSecondaryResources(
   const results = await Promise.allSettled([
     loadResource<MarketResponse>("market", `/api/research/companies/${symbol}/market`, signal),
     loadResource<FinancialsResponse>("financials", `/api/research/companies/${symbol}/financials`, signal),
-    loadResource<IntelligenceResponse>(
-      "intelligence",
-      `/api/research/companies/${symbol}/intelligence?locale=${language}`,
-      signal,
-    ),
     loadResource<SupplyChainGraphResponse>(
       "supplyChainGraph",
       `/api/research/companies/${symbol}/supply-chain-graph?locale=${language}&evidence=verified%2Cpotential`,
       signal,
     ),
-    loadResource<QuotaStatus>("quota", "/api/research/agent-quota", signal),
   ]);
-  const [market, financials, intelligence, supplyChainGraph, quota] = results;
-  const intelligenceMissing = rejectedWithCode(intelligence, "INTELLIGENCE_NOT_FOUND");
+  const [market, financials, supplyChainGraph] = results;
   const graphMissing = rejectedWithStatus(supplyChainGraph, 404);
   const unavailable = results
     .map((result, index) => {
-      const resource = ["market", "financials", "intelligence", "supplyChainGraph", "quota"][index];
+      const resource = ["market", "financials", "supplyChainGraph"][index];
       const expectedEmptyState =
-        (resource === "intelligence" && intelligenceMissing)
-        || (resource === "supplyChainGraph" && graphMissing);
+        resource === "supplyChainGraph" && graphMissing;
       return result.status === "rejected" && !expectedEmptyState ? resource : null;
     })
     .filter((value): value is string => value !== null);
   return {
     market: fulfilled(market),
     financials: fulfilled(financials),
-    intelligence: fulfilled(intelligence),
     supplyChainGraph: fulfilled(supplyChainGraph),
-    quota: fulfilled(quota),
     unavailable,
+  };
+}
+
+function mergeResourceGroup(
+  current: Resources,
+  update: Partial<Resources>,
+  refreshedResources: readonly string[],
+): Resources {
+  const refreshed = new Set(refreshedResources);
+  return {
+    ...current,
+    ...update,
+    unavailable: [
+      ...current.unavailable.filter((resource) => !refreshed.has(resource)),
+      ...(update.unavailable ?? []),
+    ],
   };
 }
 
@@ -484,11 +470,6 @@ function rejectedWithStatus<T>(result: PromiseSettledResult<T>, status: number) 
     && result.reason.status === status;
 }
 
-function rejectedWithCode<T>(result: PromiseSettledResult<T>, code: string) {
-  return result.status === "rejected"
-    && result.reason instanceof ResearchResponseError
-    && result.reason.code === code;
-}
 
 function formatTimestamp(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale, {

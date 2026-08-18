@@ -1730,8 +1730,7 @@ a {
 }
 
 .company-header__identity > p:first-child,
-.company-section__header p,
-.analysis-control > div:first-child > p {
+.company-section__header p {
   color: var(--ledger);
   font: 650 0.68rem var(--font-mono), monospace;
   letter-spacing: 0.12em;
@@ -1805,8 +1804,7 @@ a {
   text-transform: uppercase;
 }
 
-.company-header__actions button,
-.analysis-control button {
+.company-header__actions button {
   background: var(--ledger);
   border: 1px solid var(--research-navy);
   color: white;
@@ -1836,8 +1834,7 @@ a {
   color: var(--research-blue);
 }
 
-.company-section,
-.analysis-control {
+.company-section {
   margin: 0 auto;
   max-width: 1350px;
   padding: clamp(4rem, 7vw, 7rem) 3vw 0;
@@ -1854,7 +1851,6 @@ a {
 
 .company-section__header h2,
 .intelligence-notes h2,
-.analysis-control h2,
 .company-unavailable h2 {
   font: 640 clamp(2.5rem, 5vw, 5rem)/0.94 var(--font-display), "Noto Sans SC", sans-serif;
   letter-spacing: -0.05em;
@@ -2235,79 +2231,6 @@ a {
   padding-left: 1.2rem;
 }
 
-.analysis-control {
-  align-items: center;
-  background: var(--research-navy);
-  color: var(--research-paper);
-  display: grid;
-  gap: 2rem;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  margin-top: clamp(4rem, 7vw, 7rem);
-  padding: clamp(2rem, 4vw, 3.5rem);
-}
-
-.analysis-control h2 {
-  font-size: clamp(2.4rem, 4vw, 4rem);
-}
-
-.analysis-control > div:first-child > span {
-  color: #b4c4b8;
-  display: block;
-  line-height: 1.6;
-  margin-top: 1rem;
-  max-width: 660px;
-}
-
-.analysis-control__status {
-  display: grid;
-  font: 600 0.7rem var(--font-mono), monospace;
-  gap: 0.6rem;
-  min-width: 13rem;
-}
-
-.analysis-control__status span {
-  color: var(--research-muted);
-}
-
-.analysis-control progress {
-  accent-color: var(--research-blue);
-  max-width: 100%;
-}
-
-.analysis-control > button {
-  background: var(--research-blue);
-  color: var(--research-navy);
-}
-
-.analysis-control__limit {
-  grid-column: 1 / -1;
-}
-
-.analysis-control__limit p {
-  color: #f0d2c6;
-}
-
-.analysis-control__limit a {
-  color: var(--research-blue);
-  font: 650 0.72rem var(--font-mono), monospace;
-}
-
-.analysis-control__error {
-  color: #f0d2c6;
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 0.82rem;
-  gap: 0.45rem 0.75rem;
-  grid-column: 1 / -1;
-  line-height: 1.5;
-  margin: 0;
-}
-
-.analysis-control__error code {
-  color: var(--research-blue);
-  font: 600 0.7rem var(--font-mono), monospace;
-}
-
 .company-page-state {
   background: var(--research-paper);
   color: var(--research-navy);
@@ -2549,8 +2472,7 @@ a {
 
 @media (max-width: 900px) {
   .company-header,
-  .intelligence-notes,
-  .analysis-control {
+  .intelligence-notes {
     grid-template-columns: 1fr;
   }
 
@@ -3639,8 +3561,7 @@ a {
   }
 
   .company-page--chat-open .company-header,
-  .company-page--chat-open .company-section,
-  .company-page--chat-open .analysis-control {
+  .company-page--chat-open .company-section {
     padding-left: 1.5rem;
     padding-right: 1.5rem;
   }
@@ -3763,11 +3684,6 @@ a {
     grid-template-columns: 2rem 1fr;
   }
 
-  .analysis-control {
-    margin-left: 1.25rem;
-    margin-right: 1.25rem;
-    padding: 1.5rem;
-  }
 }
 
 /* Condensed ledger display for all large headings set in the display face. */

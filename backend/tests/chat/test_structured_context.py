@@ -345,15 +345,17 @@ async def test_missing_resources_return_actions_and_evidence_gaps(
         locale="en-US",
     )
 
-    assert pack.readiness.intelligence.action == "company_analysis"
+    assert pack.readiness.intelligence.state == "on_demand"
+    assert pack.readiness.intelligence.action is None
     assert pack.readiness.filing_text.action == "filing_index"
     assert pack.readiness.filing_index.action == "filing_index"
     assert pack.readiness.supply_chain_graph.action == "supply_chain_graph"
     assert pack.readiness.web_recency.state == "on_demand"
-    assert {gap.resource for gap in pack.gaps} >= {
+    gap_resources = {gap.resource for gap in pack.gaps}
+    assert "intelligence" not in gap_resources
+    assert gap_resources >= {
         "market",
         "financials",
-        "intelligence",
         "filing_text",
         "filing_index",
         "supply_chain_graph",

@@ -134,10 +134,9 @@ class StructuredContextService:
         index_ready = filing_ready and self._repository.filing_is_indexed(filing.id)
         return ChatReadiness(
             company_symbol=symbol,
-            intelligence=_resource(
+            intelligence=_optional_intelligence_resource(
                 intelligence is not None,
                 analysis_job,
-                "company_analysis",
             ),
             filing_text=_resource(filing_ready, index_job, "filing_index"),
             filing_index=_resource(
@@ -165,7 +164,6 @@ class StructuredContextService:
         if not financials:
             gaps.append(EvidenceGap(resource="financials", code="FINANCIALS_MISSING"))
         for name in (
-            "intelligence",
             "filing_text",
             "filing_index",
             "supply_chain_graph",
@@ -194,6 +192,17 @@ def _resource(
     if job is not None and job.state != "completed":
         return ReadinessResource(state="running", action=None)
     return ReadinessResource(state="missing", action=action)
+
+
+def _optional_intelligence_resource(
+    ready: bool,
+    job: IngestionJob | None,
+) -> ReadinessResource:
+    if ready:
+        return ReadinessResource(state="ready", action=None)
+    if job is not None and job.state not in {"completed", "failed"}:
+        return ReadinessResource(state="running", action=None)
+    return ReadinessResource(state="on_demand", action=None)
 
 
 def _unique_evidence(

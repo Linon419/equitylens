@@ -566,7 +566,6 @@ def _gap_is_relevant(resource: str, question: str) -> bool:
         "financials": (
             r"\b(revenue|margin|profit|cash flow|eps)\b|营收|利润|现金流|毛利率"
         ),
-        "intelligence": r"\b(business|segment|product|strategy)\b|业务|产品|战略",
         "filing_text": r"\b(10-k|20-f|filing|annual report)\b|财报|年报",
         "filing_index": r"\b(10-k|20-f|filing|annual report)\b|财报|年报",
         "supply_chain_graph": (

@@ -18,19 +18,15 @@ class GraphNotFoundError extends Error {}
 
 export function useSupplyChainResearch({
   initialGraph,
-  initialQuota,
   locale,
-  onQuotaChange,
   symbol,
 }: {
   initialGraph: SupplyChainGraphResponse | null;
-  initialQuota?: QuotaStatus;
   locale: Locale;
-  onQuotaChange?: (quota: QuotaStatus) => void;
   symbol: string;
 }) {
   const [graph, setGraph] = useState(initialGraph);
-  const [quota, setQuota] = useState(initialGraph?.quota ?? initialQuota ?? null);
+  const [quota, setQuota] = useState(initialGraph?.quota ?? null);
   const [job, setJob] = useState<IngestionJob | null>(initialGraph?.refresh_job ?? null);
   const [pollMode, setPollMode] = useState<PollMode>(() =>
     initialPollMode(initialGraph),
@@ -40,7 +36,6 @@ export function useSupplyChainResearch({
   const [requestError, setRequestError] = useState(false);
   const [limitReached, setLimitReached] = useState(false);
   const [syncedInitialGraph, setSyncedInitialGraph] = useState(initialGraph);
-  const [syncedInitialQuota, setSyncedInitialQuota] = useState(initialQuota);
   const language = locale === "zh-CN" ? "zh" : "en";
 
   if (initialGraph !== syncedInitialGraph) {
@@ -53,15 +48,9 @@ export function useSupplyChainResearch({
     if (initialGraph) setQuota(initialGraph.quota);
   }
 
-  if (initialQuota !== syncedInitialQuota) {
-    setSyncedInitialQuota(initialQuota);
-    if (initialQuota) setQuota(initialQuota);
-  }
-
   const updateQuota = useCallback((nextQuota: QuotaStatus) => {
     setQuota(nextQuota);
-    onQuotaChange?.(nextQuota);
-  }, [onQuotaChange]);
+  }, []);
 
   const reloadGraph = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams({ locale: language, evidence: GRAPH_EVIDENCE });
@@ -185,6 +174,11 @@ export function useSupplyChainResearch({
       });
       if (response.status === 429) {
         setLimitReached(true);
+        try {
+          await reloadQuota();
+        } catch {
+          // The limit state remains actionable even when reset metadata is unavailable.
+        }
         return;
       }
       if (!response.ok) throw new Error("graph sync failed");
