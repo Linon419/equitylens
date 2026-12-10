@@ -34,6 +34,7 @@ dev = [
   "pytest>=8.4,<9",
   "pytest-asyncio>=1.0,<2",
   "pytest-cov>=6.2,<7",
+  "pytest-xdist>=3.8.0",
   "ruff>=0.12,<1",
 ]
 worker = [
@@ -49,6 +50,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
   "postgres: integration tests requiring TEST_POSTGRES_URL",
+  "benchmark: latency benchmark tests that must run without parallel CPU contention",
 ]
 
 [tool.coverage.run]

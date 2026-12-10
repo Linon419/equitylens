@@ -44,6 +44,7 @@ async def test_langgraph_baseline_has_measurable_performance_gates() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.benchmark
 async def test_orchestrator_meets_absolute_and_relative_performance_gates() -> None:
     legacy = await benchmark_langgraph(samples=200)
     current = await benchmark_orchestrator(samples=200)
@@ -59,6 +60,7 @@ async def test_orchestrator_meets_absolute_and_relative_performance_gates() -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.benchmark
 @pytest.mark.no_cover
 async def test_real_pydantic_runtime_meets_local_performance_gates() -> None:
     current = await benchmark_pydantic_runtime(samples=50)

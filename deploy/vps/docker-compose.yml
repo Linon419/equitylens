@@ -7,6 +7,54 @@ x-backend: &backend
   env_file: .env
   restart: unless-stopped
 
+x-api-service: &api-service
+  <<: *backend
+  build:
+    context: ../..
+    dockerfile: backend/Dockerfile
+    target: api
+  environment:
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    redis:
+      condition: service_healthy
+  expose:
+    - "8000"
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live')",
+      ]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+
+x-worker-service: &worker-service
+  <<: *backend
+  build:
+    context: ../..
+    dockerfile: backend/Dockerfile
+    target: worker
+  environment:
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import os; from redis import Redis; assert Redis.from_url(os.environ.get('REDIS_URL', 'redis://redis:6379/0')).ping()",
+      ]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+
 services:
   postgres:
     image: pgvector/pgvector:0.8.2-pg17-bookworm
@@ -56,48 +104,25 @@ services:
         condition: service_healthy
     restart: "no"
 
-  api:
-    <<: *backend
-    build:
-      context: ../..
-      dockerfile: backend/Dockerfile
-      target: api
-    environment:
-      REDIS_URL: redis://redis:6379/0
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-    expose:
-      - "8000"
+  api-blue:
+    <<: *api-service
+    profiles: ["blue"]
     ports:
-      - "127.0.0.1:${API_PORT:-18000}:8000"
+      - "127.0.0.1:${API_BLUE_PORT:-18001}:8000"
 
-  worker:
-    <<: *backend
-    build:
-      context: ../..
-      dockerfile: backend/Dockerfile
-      target: worker
-    environment:
-      REDIS_URL: redis://redis:6379/0
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import os, redis; redis.Redis.from_url(os.environ['REDIS_URL']).ping()",
-        ]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
+  worker-blue:
+    <<: *worker-service
+    profiles: ["blue"]
+
+  api-green:
+    <<: *api-service
+    profiles: ["green"]
+    ports:
+      - "127.0.0.1:${API_GREEN_PORT:-18002}:8000"
+
+  worker-green:
+    <<: *worker-service
+    profiles: ["green"]
 
   caddy:
     image: caddy:2.10-alpine
@@ -108,12 +133,10 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
-    depends_on:
-      api:
-        condition: service_healthy
     restart: unless-stopped
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./state:/etc/caddy/state:ro
       - caddy_data:/data
       - caddy_config:/config
 

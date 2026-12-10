@@ -1,0 +1,261 @@
+{
+  "api_version": "2026-07-15",
+  "api_version_header": "EquityLens-Version",
+  "openapi_sha256": "fcd6d0aa8785289095208276b9a8cf509e0ce407eb0577b40af656bcf7f00f61",
+  "protocol": "mcp",
+  "tools": [
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Check EquityLens API readiness, active deployment target, and protocol version.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "name": "equitylens_health",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/health/ready",
+        "pathParams": [],
+        "queryParams": []
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search public US companies by ticker symbol or company name.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "q": {
+            "description": "Q (query parameter)",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_search_companies",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/search",
+        "pathParams": [],
+        "queryParams": [
+          "q"
+        ]
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Fetch a company's core SEC/market profile by ticker symbol.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "symbol": {
+            "description": "Symbol (path parameter)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_get_company",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/{symbol}",
+        "pathParams": [
+          "symbol"
+        ],
+        "queryParams": []
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Fetch current price, valuation multiples, and freshness metadata for a company.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "symbol": {
+            "description": "Symbol (path parameter)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_get_market",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/{symbol}/market",
+        "pathParams": [
+          "symbol"
+        ],
+        "queryParams": []
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Fetch four fiscal years plus TTM SEC XBRL financials for a company.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "symbol": {
+            "description": "Symbol (path parameter)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_get_financials",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/{symbol}/financials",
+        "pathParams": [
+          "symbol"
+        ],
+        "queryParams": []
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Fetch the cached, evidence-cited key-business research snapshot for a company.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "default": "en",
+            "description": "Locale (query parameter)",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "type": "string"
+          },
+          "symbol": {
+            "description": "Symbol (path parameter)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_get_intelligence",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/{symbol}/intelligence",
+        "pathParams": [
+          "symbol"
+        ],
+        "queryParams": [
+          "locale"
+        ]
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Fetch the cached supply-chain relationship graph and citations for a company.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "default": "verified",
+            "description": "Evidence (query parameter)",
+            "pattern": "^(verified|verified,potential)$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 40,
+            "description": "Limit (query parameter)",
+            "maximum": 40,
+            "minimum": 10,
+            "type": "integer"
+          },
+          "locale": {
+            "default": "en",
+            "description": "Locale (query parameter)",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "type": "string"
+          },
+          "symbol": {
+            "description": "Symbol (path parameter)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "name": "equitylens_get_supply_chain_graph",
+      "x-protocol": {
+        "apiVersion": "2026-07-15",
+        "apiVersionHeader": "EquityLens-Version",
+        "method": "GET",
+        "path": "/api/v1/companies/{symbol}/supply-chain-graph",
+        "pathParams": [
+          "symbol"
+        ],
+        "queryParams": [
+          "locale",
+          "evidence",
+          "limit"
+        ]
+      }
+    }
+  ]
+}

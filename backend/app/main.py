@@ -8,6 +8,11 @@ from fastapi.responses import JSONResponse
 from app.api.main import api_router
 from app.auth.errors import AuthError
 from app.chat.skills.registry import get_skill_registry
+from app.core.api_versioning import (
+    API_LATEST_VERSION_HEADER,
+    API_VERSION_HEADER,
+    install_api_versioning,
+)
 from app.core.config import settings
 from app.core.errors import DomainError
 
@@ -25,7 +30,15 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            API_VERSION_HEADER,
+            API_LATEST_VERSION_HEADER,
+            "Deprecation",
+            "Sunset",
+            "x-request-id",
+        ],
     )
+    install_api_versioning(application, api_prefix=settings.API_V1_STR)
 
     @application.middleware("http")
     async def request_id_middleware(request: Request, call_next):

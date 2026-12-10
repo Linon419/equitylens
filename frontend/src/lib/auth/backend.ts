@@ -3,6 +3,10 @@ import type { NextRequest } from "next/server";
 import { authConfig } from "./config";
 import { accessCookieName, refreshCookieName } from "./cookies";
 import type { AuthTokens } from "./types";
+import {
+  EQUITYLENS_API_VERSION,
+  EQUITYLENS_API_VERSION_HEADER,
+} from "@/lib/protocol/generated";
 
 export type BackendResult = {
   response: Response;
@@ -15,6 +19,9 @@ export function backendRequest(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("content-type", "application/json");
+  if (!headers.has(EQUITYLENS_API_VERSION_HEADER)) {
+    headers.set(EQUITYLENS_API_VERSION_HEADER, EQUITYLENS_API_VERSION);
+  }
   return fetch(`${authConfig().backendUrl}/api/v1${path}`, {
     ...init,
     headers,

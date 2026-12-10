@@ -114,14 +114,23 @@ def test_vps_backend_build_uses_repository_context() -> None:
         (ROOT / "deploy" / "vps" / "docker-compose.yml").read_text()
     )
 
-    for service_name in ("migrate", "api", "worker"):
+    for service_name in (
+        "migrate",
+        "api-blue",
+        "worker-blue",
+        "api-green",
+        "worker-green",
+    ):
         build = compose["services"][service_name]["build"]
         assert build["context"] == "../.."
         assert build["dockerfile"] == "backend/Dockerfile"
 
-    worker_health = compose["services"]["worker"]["healthcheck"]
-    assert worker_health["test"][0] == "CMD"
-    assert "redis" in " ".join(worker_health["test"])
+    for slot in ("blue", "green"):
+        worker_health = compose["services"][f"worker-{slot}"]["healthcheck"]
+        assert worker_health["test"][0] == "CMD"
+        assert "redis" in " ".join(worker_health["test"])
+        assert compose["services"][f"api-{slot}"]["profiles"] == [slot]
+        assert compose["services"][f"worker-{slot}"]["profiles"] == [slot]
 
 
 def test_ci_workflow_validates_backend_pgvector_frontend_and_e2e() -> None:

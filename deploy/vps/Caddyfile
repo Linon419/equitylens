@@ -9,12 +9,8 @@
         -Server
     }
 
-    reverse_proxy api:8000 {
-        flush_interval -1
-        health_uri /api/v1/health/live
-        health_interval 30s
-        health_timeout 3s
-    }
+    # Atomically switched between api-blue:8000 and api-green:8000 by deploy/vps/deploy.sh.
+    import /etc/caddy/state/upstream.caddy
 
     log {
         output stdout

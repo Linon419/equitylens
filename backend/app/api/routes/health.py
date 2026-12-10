@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.core.api_versioning import LATEST_API_VERSION
 from app.core.config import settings
 
 router = APIRouter(prefix="/health")
@@ -15,6 +16,7 @@ class LivenessResponse(BaseModel):
 class ReadinessResponse(BaseModel):
     status: Literal["ready"] = "ready"
     deployment_target: str
+    api_version: str = LATEST_API_VERSION
 
 
 @router.get("", response_model=LivenessResponse)

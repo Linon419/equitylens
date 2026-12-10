@@ -2,6 +2,10 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { accessCookieName, refreshCookieName } from "@/lib/auth/cookies";
+import {
+  EQUITYLENS_API_VERSION,
+  EQUITYLENS_API_VERSION_HEADER,
+} from "@/lib/protocol/generated";
 import { GUEST_COOKIE } from "./guest";
 import { researchBackendRequest } from "./backend";
 
@@ -27,6 +31,9 @@ describe("research backend requests", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(requestHeader(fetchMock, 0, "authorization")).toBe(
       "Bearer access-token",
+    );
+    expect(requestHeader(fetchMock, 0, EQUITYLENS_API_VERSION_HEADER)).toBe(
+      EQUITYLENS_API_VERSION,
     );
   });
 

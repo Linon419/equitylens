@@ -4,6 +4,10 @@ import { refreshFromRequest } from "@/lib/auth/backend";
 import { authConfig } from "@/lib/auth/config";
 import { accessCookieName } from "@/lib/auth/cookies";
 import type { AuthTokens } from "@/lib/auth/types";
+import {
+  EQUITYLENS_API_VERSION,
+  EQUITYLENS_API_VERSION_HEADER,
+} from "@/lib/protocol/generated";
 import { createGuestIdentity, GUEST_COOKIE } from "./guest";
 
 export interface ResearchBackendResult {
@@ -63,6 +67,7 @@ function sendResearchRequest(path: string, init: RequestInit): Promise<Response>
 
 function forwardedHeaders(request: NextRequest): Headers {
   const headers = new Headers();
+  headers.set(EQUITYLENS_API_VERSION_HEADER, EQUITYLENS_API_VERSION);
   for (const name of ["content-type", "accept-language"] as const) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);

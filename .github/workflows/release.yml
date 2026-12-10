@@ -1,0 +1,144 @@
+name: Release (Auto-Tag + Blue/Green Deploy)
+
+permissions:
+  contents: write
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version tag strategy"
+        type: choice
+        default: date
+        options:
+          - date
+          - patch
+          - minor
+          - major
+      deploy_vps:
+        description: "Trigger blue/green deploy on VPS if SSH secrets are configured"
+        type: boolean
+        default: true
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  tag-and-release:
+    name: Verify Invariants, Auto-Tag & Publish Protocol Release
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      status: ${{ steps.release.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          fetch-depth: 0
+
+      - name: Skip if commit requests [skip release]
+        id: skip_check
+        shell: bash
+        run: |
+          msg="$(git log -1 --pretty=%B)"
+          if echo "$msg" | grep -q '\[skip release\]'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install uv
+        if: steps.skip_check.outputs.skip != 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python 3.12 and sync backend
+        if: steps.skip_check.outputs.skip != 'true'
+        working-directory: backend
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group worker
+
+      - name: Configure Git release identity
+        if: steps.skip_check.outputs.skip != 'true'
+        run: |
+          git config user.name "equitylens-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+
+      - name: Run self-enforcing release gate and push annotated tag
+        id: release
+        if: steps.skip_check.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bump="${{ github.event.inputs.bump || 'date' }}"
+          out="$(uv run --project backend python scripts/release.py \
+            --bump "$bump" \
+            --fast-gates-only \
+            --push \
+            --json)"
+          echo "$out"
+          tag="$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag"])')"
+          status="$(echo "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release with canonical protocol artifacts
+        if: steps.release.outputs.status == 'tagged'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.release.outputs.tag }}" \
+            contracts/openapi.json \
+            contracts/mcp-tools.json \
+            --title "EquityLens ${{ steps.release.outputs.tag }}" \
+            --generate-notes
+
+  blue-green-deploy:
+    name: VPS Blue/Green Zero-Downtime Switch
+    needs: [tag-and-release]
+    if: >-
+      needs.tag-and-release.outputs.status == 'tagged' &&
+      (github.event_name == 'workflow_run' || inputs.deploy_vps)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check VPS SSH deployment secrets
+        id: secrets
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -n "${VPS_HOST}" ] && [ -n "${VPS_USER}" ] && [ -n "${VPS_SSH_KEY}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "VPS SSH secrets not configured; skipping automated blue/green switch."
+          fi
+
+      - name: Deploy release tag via blue/green switch
+        if: steps.secrets.outputs.configured == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_DEPLOY_DIR: ${{ secrets.VPS_DEPLOY_DIR || '/opt/equitylens' }}
+          RELEASE_TAG: ${{ needs.tag-and-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null /tmp/vps_key
+          printf '%s\n' "$VPS_SSH_KEY" > /tmp/vps_key
+          ssh -i /tmp/vps_key -o StrictHostKeyChecking=accept-new "${VPS_USER}@${VPS_HOST}" \
+            "cd '${VPS_DEPLOY_DIR}' && git fetch --tags origin && git checkout --force '${RELEASE_TAG}' && ./deploy/vps/deploy.sh"
+          rm -f /tmp/vps_key
