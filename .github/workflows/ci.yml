@@ -30,6 +30,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://app:app@localhost:5432/equitylens_test
       TEST_POSTGRES_URL: postgresql://app:app@localhost:5432/equitylens_test
+      MIGRATION_TEST_URL: postgresql://app:app@localhost:5432/equitylens_mig_test
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +52,19 @@ jobs:
       - name: Lint with Ruff
         working-directory: backend
         run: uv run --frozen --group worker ruff check app tests benchmarks
+
+      - name: Create migration test database
+        working-directory: backend
+        run: >-
+          uv run --frozen --group worker python -c
+          "import os, psycopg2;
+          conn = psycopg2.connect(os.environ['TEST_POSTGRES_URL']);
+          conn.autocommit = True;
+          cur = conn.cursor();
+          cur.execute('DROP DATABASE IF EXISTS equitylens_mig_test');
+          cur.execute('CREATE DATABASE equitylens_mig_test');
+          cur.close();
+          conn.close()"
 
       - name: Run full test suite with PostgreSQL + pgvector
         working-directory: backend
