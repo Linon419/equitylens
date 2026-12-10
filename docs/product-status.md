@@ -16,9 +16,13 @@ Release stage: Phase 2 beta
    market, financial, graph, filing, and chat evidence remain available.
 6. Cached key-business research retains citation IDs, filing sections, capped
    excerpts, and source links without exposing a separate generation control.
-7. The supply-chain Agent plans official sources, extracts relationships,
-   resolves entities, verifies evidence, localizes labels, and publishes a
-   25–40 node graph.
+7. The supply-chain pipeline deterministically selects bounded official sources
+   (`select_deterministic_sources` across cached filings, latest SEC filings,
+   and issuer official pages), runs `collect → extract → resolve → preview →
+   conditional enrich → publish` with AI extraction, verification, and
+   localization, publishes an `8–18` node graph by default (`12–40` in the
+   `deploy/vps/.env.example` deployment override), and runs inline reverse
+   verification after publication to corroborate `potential` edges.
 8. Investors can inspect verified and potential relationships, exact official
    excerpts, evidence URLs, upstream/downstream layers, and related public
    companies that can become the next research center.
@@ -51,18 +55,18 @@ Release stage: Phase 2 beta
 | Financials | SEC XBRL Company Facts mapping with annual/TTM provenance |
 | Filings | Annual baseline plus bounded post-annual 10-Q/8-K/6-K selection, compressed artifact persistence, section parsing |
 | Intelligence | Structured generation, verification, localization invariants, citations |
-| Supply-chain graph | AI source planning/extraction/verification/localization plus deterministic publication gates |
+| Supply-chain graph | Deterministic official-source selection + AI extraction/enrichment/verification/localization, deterministic publication gates, and inline post-publish reverse verification |
 | Graph evidence | Private S3/MinIO or Vercel Blob artifacts with public capped excerpts |
 | Research chat | Available: model-directed routing, 11 market-analysis playbooks, Yahoo-derived evidence, annual-plus-incremental hybrid filing retrieval, Agent-selected web evidence, SSE, and citation-source binding |
 | Jobs | Database state machine with Redis/RQ worker queue |
 | Identity | Signed guest principal, rotating Google sessions, same-origin BFF |
-| Quality | Backend suite, 194 frontend tests, production build, and 19 Playwright journeys |
+| Quality | Backend pytest + branch coverage gate (≥80%), Ruff, Vitest, ESLint, TypeScript, Next.js production build, and Playwright Chromium E2E |
 
-## Release validation (Docker host gate pending)
+## Historical release validation (2026-07-15)
 
 The native and Vercel-build research surface passed the backend suite, Ruff,
-deployment contract tests, 170 frontend tests, TypeScript, ESLint, the Next.js
-production build, and all 19 Chromium journeys on 2026-07-15. Docker descriptor
+deployment contract tests, frontend tests, TypeScript, ESLint, the Next.js
+production build, and Chromium journeys on 2026-07-15. Docker descriptor
 structure passed YAML and contract validation. Docker Compose config and image
 builds remain a release-host gate.
 

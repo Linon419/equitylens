@@ -19,7 +19,7 @@ financial performance, market price, and valuation in one research workspace.
 Vercel hosts the Next.js web app. A long-lived Sydney VPS hosts FastAPI, Redis,
 and the RQ Agent worker.
 
-[Judge's path](#judges-quick-path) · [GPT-5.6](#gpt-56-integration) · [Setup](#quick-start) · [Sample data](#sample-data-and-reproducible-evaluation) · [Testing](#quality-gates) · [Codex](#how-codex-accelerated-development)
+[Judge's path](#judges-quick-path) · [Walkthrough](docs/interview-walkthrough.md) · [GPT-5.6](#gpt-56-integration) · [Setup](#quick-start) · [Sample data](#sample-data-and-reproducible-evaluation) · [Testing](#quality-gates) · [Codex](#how-codex-accelerated-development)
 
 </div>
 
@@ -75,7 +75,8 @@ reviewable without spending model or search credits.
 | Automated annual and post-annual SEC filing retrieval | Available |
 | AI-generated supply-chain graph with verified and potential edges | Available |
 | Relationship evidence drawers with official-source excerpts | Available |
-| Guest ten/day and authenticated ten/day Agent quotas | Available |
+| Guest two/day and authenticated ten/day shared Agent job quotas | Available |
+| Guest ten/day and authenticated ten/day independent chat quotas | Available |
 | Google sign-in, rotating sessions, and persistent watchlists | Available |
 | Citation-backed company research chat with durable citations | Available |
 | Configurable GPT-5.6 conversation, clarification, and research routing | Available |
@@ -83,6 +84,8 @@ reviewable without spending model or search credits.
 | Agent-selected market-analysis playbooks with Yahoo evidence | Available |
 | Manual filing upload and editable valuation workbench | Planned |
 
+The architecture walkthrough, request flows, quota semantics, and black-box
+boundaries live in [`docs/interview-walkthrough.md`](docs/interview-walkthrough.md).
 The detailed product design lives in
 [`docs/superpowers/specs/2026-07-13-us-equity-research-platform-design.md`](docs/superpowers/specs/2026-07-13-us-equity-research-platform-design.md).
 The shipped surface and launch gates are tracked in
@@ -126,18 +129,26 @@ flowchart LR
 
 The provider contracts keep deployment-specific infrastructure at the edges:
 
-| Profile | Web / API | Storage | Jobs | Document parsing |
-|---|---|---|---|---|
-| Vercel + VPS | Next.js on Vercel; API on Sydney VPS | VPS PostgreSQL / pgvector + private Vercel Blob | Redis + RQ on VPS | Managed profile |
-| Docker | Next.js + FastAPI containers | PostgreSQL + private MinIO evidence bucket | Redis + RQ | Local parser |
+| Profile | Web / API | Storage | Jobs |
+|---|---|---|---|
+| Vercel + VPS | Next.js on Vercel; API on Sydney VPS | VPS PostgreSQL / pgvector + private Vercel Blob | Redis + RQ on VPS |
+| Docker | Next.js + FastAPI containers | PostgreSQL + private MinIO evidence bucket | Redis + RQ |
 
-Graph generation uses AI for source planning, relationship extraction,
-entity interpretation, claim verification, and Chinese localization.
+Graph generation uses deterministic source selection by default
+(`select_deterministic_sources` in
+[`backend/app/supply_chain/source_planner.py`](backend/app/supply_chain/source_planner.py))
+to bound inputs from cached filings, latest SEC filings, and issuer official
+sources, then runs `collect → extract → resolve → preview → conditional enrich → publish`
+with AI extraction, entity interpretation, verification, and localization.
+After publication, the RQ worker runs inline reverse verification to corroborate
+`potential` edges from seller filings without blocking first paint.
 Deterministic publication gates enforce source allowlists, evidence excerpts,
-confidence thresholds, graph size, and schema invariants. The shared guest pool
+confidence thresholds, graph size (default `8–18` nodes; `deploy/vps/.env.example`
+shows a `12–40` node override), and schema invariants. The shared guest pool
 permits two accepted graph jobs per UTC day when devoted to graph research;
-company intelligence uses the same pool. Active jobs and cached snapshots reuse
-the existing result at zero quota cost.
+company intelligence uses the same pool. Authenticated users receive ten
+accepted Agent jobs per UTC day. Active jobs and cached snapshots reuse the
+existing result at zero quota cost.
 
 Citation-backed company research chat combines an annual filing baseline
 (`10-K` for domestic issuers or `20-F` for foreign private issuers), up to three
@@ -145,11 +156,11 @@ post-annual `10-Q` filings, up to four material `8-K`/`6-K` updates, the latest
 available earnings-release exhibit, structured company context, and bounded
 Agent-selected web evidence. Hybrid full-text and vector retrieval searches the
 filing bundle with one query embedding and keeps citations grounded in exact
-excerpts. The answer streams through the same-origin BFF. Guests receive
-two chat messages per UTC day. Authenticated users receive ten chat messages per UTC day,
-and guest conversations are retained for seven days. This message
-quota is independent from the Agent job quota; filing-index preparation costs
-zero units.
+excerpts. The answer streams through the same-origin BFF. Guests receive ten
+chat messages per UTC day and authenticated users receive ten chat messages per
+UTC day, and guest conversations are retained for seven days. This message quota
+is independent from the Agent job quota; filing-index preparation costs zero
+units.
 
 The configured reasoning model first reads the current message, company context, and conversation
 history. It can answer conversational messages directly, ask one focused
@@ -182,7 +193,7 @@ handles schema-constrained generation and tool-bound research stages.
 | Workflow | GPT-5.6 responsibility | Deterministic application responsibility |
 |---|---|---|
 | Company intelligence | Draft business analysis, verify claims, and localize verified findings | Fetch SEC filings, preserve excerpts, validate schemas, and publish snapshots |
-| Supply-chain graph | Plan source use, interpret entities, extract relationships, and assess claims | Enforce source allowlists, evidence thresholds, graph limits, and artifact storage |
+| Supply-chain graph | Extract relationships, interpret entities, enrich/verify claims, and localize labels | Deterministically select bounded official sources, enforce allowlists, evidence thresholds, graph limits, artifact storage, and inline post-publish reverse verification |
 | Research chat | Classify intent, resolve follow-ups, choose research tools, and plan the final answer | Apply quotas, retrieve filing chunks, bind citations, persist streams, and recover partial answers |
 | Market analysis | Select up to three specialized playbooks and explain computed evidence | Fetch Yahoo payloads and calculate valuation, liquidity, earnings, options, and financial metrics |
 
@@ -375,9 +386,9 @@ Graph precompute does not consume a user's Agent quota. It still invokes the
 configured graph model and therefore incurs provider usage; set
 `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=false` to disable it.
 
-Chat defaults allocate two guest messages and ten authenticated messages per
+Chat defaults allocate ten guest messages and ten authenticated messages per
 UTC day, retain guest conversations for seven days, retrieve at most eight
-filing chunks, and fetch at most eight bounded web pages when the Agent elects
+filing chunks, and fetch at most three bounded web pages when the Agent elects
 to search. Every `CHAT_*` setting is documented in
 [`docs/deployment.md`](docs/deployment.md) and both environment templates.
 
@@ -523,7 +534,7 @@ The complete source-by-source policy is recorded in
 | Financial concepts vary across filings and providers | SEC-first definitions, provider adapters, deterministic calculations, and explicit provenance | Reviewable calculations create a stronger foundation for model explanations |
 | Corporate relationships are sparse and ambiguously described | Verified and potential edge classes, confidence thresholds, and official-source artifacts | Uncertainty belongs in the product data model and interface |
 | Long-running research crosses HTTP, queues, storage, and model providers | Durable job records, idempotent stages, retry eligibility, and replayable streams | Agent workflows require lifecycle engineering as much as prompt engineering |
-| Docker and serverless deployments use different infrastructure | Provider contracts isolate jobs, storage, and document parsing from domain logic | Deployment portability starts with explicit boundaries |
+| Docker and Vercel+VPS deployments use different infrastructure | Provider contracts isolate storage, model/search, and market-data adapters from domain logic | Deployment portability starts with explicit boundaries |
 
 ## Roadmap
 

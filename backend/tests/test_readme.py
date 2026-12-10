@@ -90,6 +90,7 @@ def test_supporting_docs_describe_the_hybrid_project() -> None:
 
 def test_readme_links_graph_design_plan_and_documents_guest_quota() -> None:
     content = readme_text()
+    normalized = " ".join(content.split())
 
     assert (
         "docs/superpowers/specs/2026-07-14-agentic-supply-chain-graph-design.md"
@@ -99,18 +100,26 @@ def test_readme_links_graph_design_plan_and_documents_guest_quota() -> None:
         "docs/superpowers/plans/2026-07-14-agentic-supply-chain-graph.md"
         in content
     )
-    assert "two accepted graph jobs per UTC day" in content
+    assert "docs/interview-walkthrough.md" in content
+    assert (ROOT / "docs" / "interview-walkthrough.md").is_file()
+    assert "select_deterministic_sources" in content
+    assert "two accepted graph jobs per UTC day" in normalized
+    assert "ten accepted Agent jobs per UTC day" in normalized
 
 
 def test_readme_documents_the_research_chat_release_surface() -> None:
     content = readme_text()
+    normalized = " ".join(content.split())
     deployment = (ROOT / "docs" / "deployment.md").read_text()
+    normalized_deployment = " ".join(deployment.split())
     status = (ROOT / "docs" / "product-status.md").read_text()
 
     assert "Citation-backed company research chat" in content
-    assert "two chat messages per UTC day" in content
-    assert "ten chat messages per UTC day" in content
-    assert "seven days" in content
+    assert "two chat messages per UTC day" not in normalized
+    assert "two chat messages per UTC day" not in normalized_deployment
+    assert "Guests receive ten chat messages per UTC day" in normalized
+    assert "authenticated users receive ten chat messages per UTC day" in normalized
+    assert "seven days" in normalized
     assert "Vercel web + VPS API profile" in deployment
     assert "chat-web/" in deployment
     assert "proxy_buffering off;" in deployment

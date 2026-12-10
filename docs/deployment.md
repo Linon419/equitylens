@@ -12,10 +12,11 @@ validation path.
 | Docker | FastAPI + Next.js containers | Redis queue and RQ worker | PostgreSQL |
 | Vercel + VPS | Next.js on Vercel; FastAPI on a long-lived VPS | Redis and RQ worker on the VPS | VPS PostgreSQL / pgvector |
 
-Company intelligence uses `download`, `parse`, `analyze`, `verify`, and
-`localize`. Supply-chain research uses `collect`, `extract`, `resolve`,
-`verify`, `localize`, and `publish`. Every step checks durable job and stage
-state before writing, which supports safe replay by RQ.
+Company intelligence uses `downloading`, `parsing`, `indexing`, `analyzing`,
+`verifying`, and `localizing`. Supply-chain research uses `collect`, `extract`,
+`resolve`, `preview`, conditional `enrich`, and `publish`, followed by inline
+post-publish reverse verification in the RQ worker. Every step checks durable
+job and stage state before writing, which supports safe replay by RQ.
 
 Company research chat uses a durable filing-index job followed by synchronous
 query rewriting, hybrid full-text/vector retrieval, structured context
@@ -252,23 +253,29 @@ distribution using this profile requires a data-license review against the
 [Yahoo Terms of Service](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html)
 and [Yahoo Developer Network Guidelines](https://legal.yahoo.com/us/en/yahoo/guidelines/ydn/index.html).
 
-The default graph collector accepts up to 24 official sources and 64 MB total.
-It applies allowlists, DNS pinning, redirect checks, MIME validation,
-decompression bounds, and host pacing. Evidence publication requires an exact
-capped excerpt and the originating official URL.
+The default graph collector accepts up to 6 official sources and 6 MB total
+(`SUPPLY_CHAIN_GRAPH_MIN_NODES=8`, `SUPPLY_CHAIN_GRAPH_MAX_NODES=18`);
+`deploy/vps/.env.example` overrides these limits to 24 sources, 64 MB, and
+`12–40` nodes for larger VPS runs. It applies allowlists, DNS pinning, redirect
+checks, MIME validation, decompression bounds, and host pacing. Evidence
+publication requires an exact capped excerpt and the originating official URL.
 
 The shared guest pool permits two accepted graph jobs per UTC day when devoted
 to graph research; company intelligence uses the same pool. Authenticated users
 receive ten total Agent jobs. A new accepted job reserves one unit. Active jobs
-and cached snapshots use zero additional units. Retryable system or collection
-failures refund the reservation idempotently. Published insufficient-evidence
-results consume the accepted unit.
+and cached snapshots use zero additional units. For supply-chain graph jobs,
+retryable system or collection failures refund the per-job reservation
+idempotently and retries re-reserve before resuming; published
+insufficient-evidence results consume the accepted unit. See
+[`docs/interview-walkthrough.md`](interview-walkthrough.md) for the exact
+per-operation quota table.
 
-Research chat maintains a separate quota ledger. Guests receive two chat
+Research chat maintains a separate quota ledger. Guests receive ten chat
 messages per UTC day and authenticated users receive ten chat messages per UTC
-day. Filing-index preparation consumes zero chat and Agent units. Retryable
-answer failures refund the reserved message idempotently, and replaying an
-accepted client message ID returns its durable result.
+day. Filing-index preparation consumes zero chat and Agent units. Failures or
+cancellations before message completion refund the reserved message
+idempotently, and replaying an accepted client message ID returns its durable
+result.
 
 ## Streaming proxy contract
 
