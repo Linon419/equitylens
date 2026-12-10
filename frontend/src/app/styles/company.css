@@ -1,0 +1,902 @@
+.company-page {
+  background: var(--research-paper);
+  color: var(--research-navy);
+  min-height: calc(100vh - 76px);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.company-dossier {
+  padding-bottom: clamp(4rem, 8vw, 8rem);
+}
+
+.company-footer {
+  background: var(--research-navy);
+  border-top: 1px solid rgba(247, 249, 242, 0.28);
+  color: var(--research-paper);
+  margin-top: clamp(3rem, 7vw, 7rem);
+}
+
+.company-footer__inner {
+  align-items: start;
+  display: grid;
+  gap: clamp(2rem, 5vw, 5rem);
+  grid-template-columns: minmax(220px, 1.1fr) minmax(220px, 1fr) auto;
+  margin: 0 auto;
+  max-width: 1500px;
+  padding: clamp(2.5rem, 5vw, 4.5rem) 5vw clamp(2rem, 4vw, 3.5rem);
+}
+
+.company-footer__brand,
+.company-footer__evidence,
+.company-footer__nav {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.company-footer__wordmark {
+  align-items: center;
+  color: var(--research-paper);
+  display: inline-flex;
+  font: 650 1.2rem var(--font-display), "Noto Sans SC", sans-serif;
+  gap: 0.7rem;
+  width: fit-content;
+}
+
+.company-footer__mark {
+  height: 2rem;
+  width: 2rem;
+}
+
+.company-footer__brand p,
+.company-footer__evidence span,
+.company-footer__nav a,
+.company-footer__nav small {
+  font: 600 0.64rem/1.5 var(--font-mono), monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.company-footer__brand p {
+  color: var(--research-blue);
+  margin: 0.4rem 0 0;
+}
+
+.company-footer__brand small,
+.company-footer__evidence span,
+.company-footer__nav small {
+  color: var(--research-muted);
+  line-height: 1.7;
+  max-width: 28rem;
+}
+
+.company-footer__evidence {
+  border-left: 1px solid rgba(247, 249, 242, 0.35);
+  padding-left: 1.2rem;
+}
+
+.company-footer__evidence span:first-child {
+  color: var(--research-paper);
+}
+
+.company-footer__nav {
+  justify-items: end;
+  min-width: 10rem;
+}
+
+.company-footer__nav a {
+  color: var(--research-paper);
+  border-bottom: 1px solid transparent;
+  padding-bottom: 0.18rem;
+  width: fit-content;
+}
+
+.company-footer__nav a:hover,
+.company-footer__nav a:focus-visible {
+  border-color: var(--research-blue);
+  color: var(--research-blue);
+}
+
+.company-footer__nav small {
+  margin-top: 0.5rem;
+  text-align: right;
+}
+
+.agent-launcher {
+  align-items: center;
+  background: var(--research-navy);
+  border: 2px solid var(--research-blue);
+  border-radius: 50%;
+  box-shadow: 0 12px 30px rgba(1, 9, 16, 0.28), 0 0 0 4px rgba(247, 249, 242, 0.82);
+  color: var(--research-paper);
+  display: flex;
+  height: 4.6rem;
+  justify-content: center;
+  padding: 0;
+  position: fixed;
+  right: 2rem;
+  bottom: 2rem;
+  transition: box-shadow 160ms ease, transform 160ms ease;
+  width: 4.6rem;
+  z-index: 70;
+}
+
+.agent-launcher:hover {
+  box-shadow: 0 16px 38px rgba(1, 9, 16, 0.36), 0 0 0 5px rgba(138, 196, 166, 0.24);
+  transform: translateY(-2px) scale(1.03);
+}
+
+.agent-launcher:focus-visible {
+  outline: 3px solid var(--research-blue);
+  outline-offset: 3px;
+}
+
+.agent-launcher__robot {
+  align-items: center;
+  color: var(--research-blue);
+  display: inline-flex;
+  height: 2.85rem;
+  justify-content: center;
+  width: 2.85rem;
+}
+
+.agent-launcher__robot svg {
+  height: 100%;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.25;
+  width: 100%;
+}
+
+.agent-launcher__status {
+  background: var(--research-blue);
+  border: 2px solid var(--research-paper);
+  border-radius: 50%;
+  height: 0.68rem;
+  position: absolute;
+  right: 0.12rem;
+  top: 0.2rem;
+  width: 0.68rem;
+}
+
+.agent-launcher__badge {
+  background: var(--research-paper);
+  border: 1px solid var(--research-navy);
+  border-radius: 999px;
+  bottom: -0.35rem;
+  color: var(--research-navy);
+  font: 750 0.52rem var(--font-mono), monospace;
+  left: 50%;
+  letter-spacing: 0.1em;
+  padding: 0.18rem 0.42rem;
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.company-page__back {
+  display: block;
+  font: 600 0.68rem var(--font-mono), monospace;
+  letter-spacing: 0.08em;
+  margin: 0 auto;
+  max-width: 1500px;
+  padding: 2rem 5vw 0;
+  text-transform: uppercase;
+}
+
+.company-page__back:hover {
+  color: #205e9e;
+}
+
+.company-page__partial {
+  background: #e0eddd;
+  border-left: 4px solid var(--ledger);
+  font: 600 0.75rem var(--font-mono), monospace;
+  line-height: 1.5;
+  margin: 2rem auto 0;
+  max-width: 1350px;
+  padding: 0.9rem 1rem;
+}
+
+.company-header {
+  display: grid;
+  gap: clamp(2rem, 5vw, 5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 0.36fr);
+  margin: 0 auto;
+  max-width: 1500px;
+  padding: clamp(4rem, 8vw, 8rem) 5vw clamp(3rem, 6vw, 6rem);
+  position: relative;
+}
+
+.company-header::after {
+  background: var(--ledger);
+  bottom: 0;
+  content: "";
+  height: 1px;
+  left: 5vw;
+  position: absolute;
+  right: 5vw;
+}
+
+.company-header__identity > p:first-child,
+.company-section__header p {
+  color: var(--ledger);
+  font: 650 0.68rem var(--font-mono), monospace;
+  letter-spacing: 0.12em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.company-header__ticker {
+  align-items: center;
+  display: flex;
+  font: 600 0.68rem var(--font-mono), monospace;
+  gap: 0.8rem;
+  margin-top: 2rem;
+}
+
+.company-header__ticker span:first-child {
+  background: var(--research-navy);
+  color: var(--research-paper);
+  font-size: 1rem;
+  letter-spacing: 0.12em;
+  padding: 0.5rem 0.65rem;
+}
+
+.company-header__ticker span:last-child {
+  color: #626f65;
+}
+
+.company-header h1 {
+  font: 640 clamp(3.8rem, 8vw, 8rem)/0.88 var(--font-display), "Noto Sans SC", sans-serif;
+  letter-spacing: -0.062em;
+  margin: 1.3rem 0 1.8rem;
+  max-width: 1000px;
+}
+
+.company-header__description {
+  border-left: 2px solid var(--ledger);
+  color: #41505b;
+  line-height: 1.7;
+  margin: 0;
+  max-width: 720px;
+  padding-left: 1rem;
+}
+
+.company-header dl {
+  align-self: end;
+  border-bottom: 1px solid var(--research-navy);
+  border-top: 1px solid var(--research-navy);
+  margin: 0;
+}
+
+.company-header dl div {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: 5rem 1fr;
+  padding: 1rem 0;
+}
+
+.company-header dl div + div {
+  border-top: 1px solid rgba(15, 35, 26, 0.2);
+}
+
+.company-header dt,
+.company-header dd {
+  font-size: 0.78rem;
+  margin: 0;
+}
+
+.company-header dt {
+  color: #647267;
+  font-family: var(--font-mono), monospace;
+  text-transform: uppercase;
+}
+
+.company-header__actions button {
+  background: var(--ledger);
+  border: 1px solid var(--research-navy);
+  color: white;
+  cursor: pointer;
+  font: 650 0.72rem var(--font-mono), monospace;
+  justify-self: start;
+  min-height: 2.8rem;
+  padding: 0 1rem;
+}
+
+.company-header__actions {
+  display: flex;
+  gap: 0.6rem;
+  grid-column: 2;
+  justify-self: start;
+}
+
+.company-header__actions .company-header__ask {
+  align-items: center;
+  background: var(--research-navy);
+  display: inline-flex;
+  gap: 2.4rem;
+  justify-content: space-between;
+}
+
+.company-header__actions .company-header__ask span {
+  color: var(--research-blue);
+}
+
+.company-section {
+  margin: 0 auto;
+  max-width: 1350px;
+  padding: clamp(4rem, 7vw, 7rem) 3vw 0;
+}
+
+.company-section__header {
+  align-items: end;
+  border-bottom: 1px solid var(--research-navy);
+  display: flex;
+  gap: 2rem;
+  justify-content: space-between;
+  padding-bottom: 1.2rem;
+}
+
+.company-section__header h2,
+.intelligence-notes h2,
+.company-unavailable h2 {
+  font: 640 clamp(2.5rem, 5vw, 5rem)/0.94 var(--font-display), "Noto Sans SC", sans-serif;
+  letter-spacing: -0.05em;
+  margin: 0.8rem 0 0;
+}
+
+.company-section__header > a {
+  color: #205e9e;
+  font: 650 0.7rem var(--font-mono), monospace;
+  padding: 0.5rem 0;
+}
+
+.company-market__time {
+  display: grid;
+  font: 500 0.68rem var(--font-mono), monospace;
+  gap: 0.35rem;
+  justify-items: end;
+}
+
+.company-market__time strong {
+  background: #f2d8d0;
+  color: #a62808;
+  padding: 0.3rem 0.45rem;
+}
+
+.company-market__time small {
+  color: #626f65;
+}
+
+.market-cards {
+  border-bottom: 1px solid var(--research-navy);
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.market-cards article {
+  container-type: inline-size;
+  display: grid;
+  gap: 1.7rem;
+  min-height: 150px;
+  min-width: 0;
+  padding: 1.25rem 1rem 1.3rem;
+  position: relative;
+}
+
+/* One affordance for "attach this evidence to my question", wherever it
+   appears: market tiles, business claims, graph nodes and edges. It sits at
+   the top-right of the thing it attaches, so parents are positioned. */
+.ask-context {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: #8a978d;
+  cursor: pointer;
+  display: inline-flex;
+  height: 1.9rem;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  right: 0.55rem;
+  top: 0.55rem;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+  width: 1.9rem;
+}
+
+.market-cards article:hover .ask-context,
+.business-summary li:hover .ask-context,
+.supply-chain-inspector__body:hover .ask-context,
+.ask-context:focus-visible {
+  background: var(--bar);
+  border-color: var(--rule);
+  color: var(--ledger);
+}
+
+/* Touch has no hover, so keep the action legible there. */
+@media (hover: none) {
+  .ask-context {
+    color: var(--ledger);
+  }
+}
+
+/* Hosts of the attach affordance. */
+.business-summary li,
+.supply-chain-inspector__body {
+  position: relative;
+}
+
+/* Only the claim heading starts level with the icon and needs the clearance;
+   the inspector's icon sits beside its status label, above the heading. */
+.business-summary li > div > h3 {
+  padding-right: 2.4rem;
+}
+
+.market-cards article + article {
+  border-left: 1px solid var(--research-navy);
+}
+
+.market-cards span,
+.market-cards small,
+.financial-table__unit {
+  color: #5c6a60;
+  font: 600 0.64rem var(--font-mono), monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.market-cards strong {
+  align-self: end;
+  font: 620 clamp(1.35rem, 12cqw, 2.35rem) / 0.95 var(--font-display), sans-serif;
+  letter-spacing: -0.035em;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 0.55rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.financial-table-wrap {
+  overflow-x: auto;
+}
+
+.financial-table__unit {
+  margin: 1rem 0;
+  text-align: right;
+}
+
+.financial-table {
+  border-collapse: collapse;
+  min-width: 760px;
+  width: 100%;
+}
+
+.financial-table th,
+.financial-table td {
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono), monospace;
+  padding: 0.9rem 1rem;
+  text-align: right;
+}
+
+.financial-table tbody tr:nth-child(even) {
+  background: var(--bar);
+}
+
+.financial-table th:first-child {
+  text-align: left;
+}
+
+.financial-table thead th {
+  color: #5c6a60;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.financial-table tbody th {
+  font-size: 0.75rem;
+}
+
+.financial-table tbody td {
+  font-size: 0.83rem;
+}
+
+.financial-table__ask {
+  background: transparent;
+  border: 0;
+  color: var(--research-navy);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.financial-table__ask span {
+  color: #205e9e;
+  font-size: 0.65rem;
+}
+
+.business-summary ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.business-summary li {
+  border-bottom: 1px solid rgba(15, 35, 26, 0.25);
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: 3rem 1fr;
+  padding: 1.7rem 0;
+}
+
+.business-summary li > span {
+  color: var(--ledger);
+  font: 650 0.7rem var(--font-mono), monospace;
+}
+
+.business-summary h3,
+.intelligence-notes h3 {
+  font-family: var(--font-display), "Noto Sans SC", sans-serif;
+  font-weight: 640;
+  margin: 0;
+}
+
+.business-summary h3 {
+  font-size: clamp(1.7rem, 3vw, 2.8rem);
+  letter-spacing: -0.035em;
+}
+
+.business-summary li p,
+.intelligence-notes article p {
+  color: #42515c;
+  line-height: 1.65;
+}
+
+.business-summary li strong {
+  font: 600 0.7rem var(--font-mono), monospace;
+}
+
+.claim-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 1rem;
+}
+
+.claim-citations button {
+  background: transparent;
+  border: 1px solid var(--ledger);
+  color: #205e9e;
+  cursor: pointer;
+  font: 600 0.64rem var(--font-mono), monospace;
+  padding: 0.42rem 0.55rem;
+}
+
+.intelligence-notes {
+  display: grid;
+  gap: 2.5rem;
+  grid-template-columns: 1fr 1fr 0.85fr;
+}
+
+.intelligence-notes > div,
+.intelligence-notes > aside {
+  border-top: 1px solid var(--research-navy);
+  padding-top: 1.3rem;
+}
+
+.intelligence-notes h2 {
+  font-size: clamp(2rem, 3.5vw, 3.2rem);
+}
+
+.intelligence-notes article {
+  border-bottom: 1px solid rgba(15, 35, 26, 0.2);
+  padding: 1.3rem 0;
+}
+
+.intelligence-notes h3 {
+  font-size: 1.15rem;
+}
+
+.intelligence-notes aside {
+  background: var(--research-navy);
+  color: var(--research-paper);
+  padding: 1.4rem;
+}
+
+.intelligence-notes aside h2 {
+  margin-top: 0;
+}
+
+.intelligence-notes dl div {
+  border-top: 1px solid rgba(247, 249, 242, 0.2);
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem 0;
+}
+
+.intelligence-notes dt,
+.intelligence-notes dd,
+.intelligence-notes aside a {
+  font: 500 0.68rem var(--font-mono), monospace;
+  margin: 0;
+}
+
+.intelligence-notes dt {
+  color: var(--research-muted);
+}
+
+.intelligence-notes aside ol {
+  padding-left: 1.2rem;
+}
+
+.company-page-state {
+  background: var(--research-paper);
+  color: var(--research-navy);
+  display: grid;
+  min-height: calc(100vh - 76px);
+  padding: 3rem 5vw;
+  place-content: center;
+  text-align: center;
+}
+
+.company-page-state h1 {
+  font: 640 clamp(3rem, 8vw, 7rem) var(--font-display), sans-serif;
+  letter-spacing: -0.055em;
+  margin: 0.8rem 0;
+}
+
+.company-page-state span,
+.company-page-state a {
+  color: var(--ledger);
+  font: 650 0.7rem var(--font-mono), monospace;
+}
+
+.company-page--loading {
+  overflow: clip;
+}
+
+.company-header--loading {
+  min-height: 34rem;
+}
+
+.company-header--loading h1 {
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(15, 35, 26, 0.5);
+}
+
+.company-loading-status {
+  align-items: center;
+  border-left: 2px solid var(--ledger);
+  display: flex;
+  gap: 0.8rem;
+  max-width: 34rem;
+  padding-left: 1rem;
+}
+
+.company-loading-status > span {
+  background: var(--ledger);
+  height: 0.55rem;
+  position: relative;
+  width: 8rem;
+}
+
+.company-loading-status > span::after {
+  animation: company-loading-scan 1.4s ease-in-out infinite;
+  background: var(--research-paper);
+  content: "";
+  inset: 0;
+  position: absolute;
+  transform-origin: right;
+}
+
+.company-loading-status p {
+  color: #52616c;
+  font: 650 0.72rem var(--font-mono), monospace;
+  margin: 0;
+}
+
+.company-loading-line {
+  animation: company-loading-pulse 1.8s ease-in-out infinite;
+  background: rgba(15, 35, 26, 0.12);
+  display: block;
+  height: 0.7rem;
+  width: 100%;
+}
+
+.company-loading-line--short {
+  width: 68%;
+}
+
+.company-loading-sections {
+  display: grid;
+  gap: 1px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 auto;
+  max-width: 1350px;
+  padding: 4rem 3vw 0;
+}
+
+.company-loading-sections article {
+  animation: company-loading-rise 0.6s both;
+  animation-delay: calc(var(--loading-index) * 90ms);
+  border: 1px solid rgba(15, 35, 26, 0.22);
+  min-height: 15rem;
+  padding: 1.5rem;
+}
+
+.company-loading-sections article > p {
+  color: var(--ledger);
+  font: 650 0.68rem var(--font-mono), monospace;
+  letter-spacing: 0.12em;
+  margin: 0;
+}
+
+.company-loading-sections h2 {
+  font: 640 clamp(1.5rem, 3vw, 2.7rem) var(--font-display), sans-serif;
+  margin: 3rem 0 2rem;
+}
+
+.company-loading-sections article > span {
+  animation: company-loading-pulse 1.8s ease-in-out infinite;
+  background: rgba(15, 35, 26, 0.1);
+  display: block;
+  height: 0.55rem;
+  margin-top: 0.75rem;
+}
+
+.company-loading-sections article > span:nth-of-type(2) {
+  width: 82%;
+}
+
+.company-loading-sections article > span:nth-of-type(3) {
+  width: 58%;
+}
+
+@keyframes company-loading-scan {
+  0%, 15% { transform: scaleX(1); }
+  70%, 100% { transform: scaleX(0); }
+}
+
+@keyframes company-loading-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes company-loading-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 760px) {
+  .company-loading-sections {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .company-loading-status > span::after,
+  .company-loading-line,
+  .company-loading-sections article,
+  .company-loading-sections article > span {
+    animation: none;
+  }
+}
+
+.company-unavailable,
+.company-intelligence-empty {
+  border: 1px dashed #79877d;
+  margin-top: 4rem;
+  padding: 2rem;
+}
+
+.citation-panel {
+  display: grid;
+  inset: 0;
+  padding: 1.25rem;
+  place-items: center;
+  position: fixed;
+  z-index: 100;
+}
+
+.citation-panel__backdrop {
+  background: rgba(6, 17, 12, 0.75);
+  border: 0;
+  inset: 0;
+  position: absolute;
+}
+
+.citation-panel > article {
+  background: var(--research-paper);
+  box-shadow: 0 1px 0 var(--rule), 0 24px 56px rgba(6, 17, 12, 0.45);
+  color: var(--research-navy);
+  max-height: calc(100vh - 2.5rem);
+  max-width: 720px;
+  overflow: auto;
+  padding: clamp(1.3rem, 4vw, 2.5rem);
+  position: relative;
+  width: 100%;
+}
+
+.citation-panel header {
+  align-items: start;
+  border-bottom: 1px solid var(--research-navy);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+}
+
+.citation-panel header p,
+.citation-panel__section {
+  color: var(--ledger);
+  font: 650 0.66rem var(--font-mono), monospace;
+  margin: 0 0 0.6rem;
+  text-transform: uppercase;
+}
+
+.citation-panel h2 {
+  font: 640 clamp(2rem, 5vw, 3.4rem) var(--font-display), sans-serif;
+  letter-spacing: -0.045em;
+  margin: 0;
+}
+
+.citation-panel header button {
+  background: transparent;
+  border: 1px solid var(--research-navy);
+  cursor: pointer;
+  font-size: 1.5rem;
+}
+
+.citation-panel__section {
+  margin-top: 1.5rem;
+}
+
+.citation-panel blockquote {
+  border-left: 3px solid var(--ledger);
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.25rem;
+  line-height: 1.65;
+  margin: 1rem 0 2rem;
+  padding-left: 1.2rem;
+}
+
+.citation-panel > article > a {
+  background: var(--research-navy);
+  color: var(--research-paper);
+  display: inline-flex;
+  font: 650 0.7rem var(--font-mono), monospace;
+  gap: 2rem;
+  padding: 0.9rem 1rem;
+}
+
+@media (max-width: 900px) {
+  .company-header,
+  .intelligence-notes {
+    grid-template-columns: 1fr;
+  }
+
+  .company-header__actions {
+    grid-column: auto;
+  }
+
+  .market-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .market-cards article + article {
+    border-left: 0;
+  }
+
+  .market-cards article:nth-child(even) {
+    border-left: 1px solid var(--research-navy);
+  }
+
+  .market-cards article:nth-child(n + 3) {
+    border-top: 1px solid var(--research-navy);
+  }
+}
+
+/* Research chat: a dense analyst sidecar with durable evidence trails. */

@@ -1,7 +1,6 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
 import { useCallback, useEffect, useState } from "react";
 
 import type {
@@ -26,6 +25,11 @@ import {
   mutate,
   mutationJson,
 } from "./chat-api";
+import {
+  activeConversationStorageKey,
+  createCompanyChatTransport,
+  extractChatErrorCode,
+} from "./chat-transport";
 
 export interface ChatErrorState {
   code: string;
@@ -56,33 +60,7 @@ export function useCompanyChat({
   // useChat reads the latest transport at request time, so rebuilding it per
   // render keeps the closures over the current conversation, locale, and
   // context chips fresh.
-  const transport = new DefaultChatTransport<ResearchUIMessage>({
-    fetch: replayingFetch,
-    prepareSendMessagesRequest: ({ body, trigger, messageId, messages }) => {
-      const conversationId = body?.conversation_id;
-      if (typeof conversationId !== "string") {
-        throw new Error("CHAT_CONVERSATION_REQUIRED");
-      }
-      if (trigger === "regenerate-message" && messageId) {
-        return {
-          api: `/api/research/conversations/${conversationId}/messages/${messageId}/retry`,
-          body: { client_request_id: crypto.randomUUID() },
-        };
-      }
-      const question = [...messages]
-        .reverse()
-        .find((message) => message.role === "user");
-      return {
-        api: `/api/research/conversations/${conversationId}/messages`,
-        body: {
-          client_request_id: crypto.randomUUID(),
-          content: question ? textOf(question) : "",
-          locale,
-          context: contexts.map((item) => item.selection),
-        },
-      };
-    },
-  });
+  const transport = createCompanyChatTransport({ locale, contexts });
 
   const {
     messages,
@@ -134,7 +112,7 @@ export function useCompanyChat({
     },
     onError: (error) => {
       setChatError({
-        code: errorCode(error),
+        code: extractChatErrorCode(error),
         retryable: false,
         assistantMessageId: null,
       });
@@ -161,12 +139,11 @@ export function useCompanyChat({
 
     async function bootstrapHistory(signal: AbortSignal) {
       try {
-        const initialConversations = await getJson<ChatConversation[]>(
+        const available = await getJson<ChatConversation[]>(
           `/api/research/companies/${symbol}/conversations`,
           signal,
         );
-        const available = initialConversations;
-        const stored = localStorage.getItem(storageKey(symbol));
+        const stored = localStorage.getItem(activeConversationStorageKey(symbol));
         setConversations(available);
         if (available.length === 0) {
           setSelectedId(null);
@@ -176,7 +153,7 @@ export function useCompanyChat({
         }
         const selected = available.find((item) => item.id === stored) ?? available[0];
         setSelectedId(selected.id);
-        localStorage.setItem(storageKey(symbol), selected.id);
+        localStorage.setItem(activeConversationStorageKey(symbol), selected.id);
         const page = await getMessagePage(selected.id, null, signal);
         setNextCursor(page.next_cursor);
         setMessages(sortChatMessages(page.items).map(toUIMessage));
@@ -216,7 +193,7 @@ export function useCompanyChat({
       setChatError(null);
       try {
         setSelectedId(id);
-        localStorage.setItem(storageKey(symbol), id);
+        localStorage.setItem(activeConversationStorageKey(symbol), id);
         const page = await getMessagePage(id);
         setNextCursor(page.next_cursor);
         setMessages(sortChatMessages(page.items).map(toUIMessage));
@@ -242,7 +219,7 @@ export function useCompanyChat({
       setConversations((current) => [created, ...current]);
       setSelectedId(created.id);
       setNextCursor(null);
-      localStorage.setItem(storageKey(symbol), created.id);
+      localStorage.setItem(activeConversationStorageKey(symbol), created.id);
       setMessages([]);
     } finally {
       setLoading(false);
@@ -331,7 +308,7 @@ export function useCompanyChat({
           conversationId = created.id;
           setSelectedId(created.id);
           setNextCursor(null);
-          localStorage.setItem(storageKey(symbol), created.id);
+          localStorage.setItem(activeConversationStorageKey(symbol), created.id);
         } finally {
           setLoading(false);
         }
@@ -401,42 +378,4 @@ export function useCompanyChat({
     stop,
     streaming,
   };
-}
-
-/**
- * Backend answers are idempotent per client_request_id, so one transparent
- * replay of a 5xx keeps the original request UUID (same as the old transport).
- */
-async function replayingFetch(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> {
-  const response = await fetch(input, init);
-  if (response.status >= 500) {
-    return fetch(input, init);
-  }
-  return response;
-}
-
-function textOf(message: ResearchUIMessage): string {
-  return message.parts
-    .filter((part) => part.type === "text")
-    .map((part) => part.text)
-    .join("");
-}
-
-function errorCode(error: unknown): string {
-  if (error instanceof Error) {
-    try {
-      const parsed = JSON.parse(error.message) as { code?: string };
-      if (parsed?.code) return parsed.code;
-    } catch {
-      // fall through to the generic code
-    }
-  }
-  return "CHAT_STREAM_INTERRUPTED";
-}
-
-function storageKey(symbol: string) {
-  return `equitylens:chat:${symbol}:active`;
 }
