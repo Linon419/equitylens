@@ -597,7 +597,7 @@ async def test_vercel_store_maps_conflict_and_provider_errors_safely() -> None:
 def test_dependency_selects_s3_without_eager_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.api import deps
+    from app.jobs import assembly
 
     client = RecordingS3()
     calls: list[tuple[str, str, str, str]] = []
@@ -606,16 +606,16 @@ def test_dependency_selects_s3_without_eager_network(
         calls.append((endpoint, access, secret, region))
         return client
 
-    monkeypatch.setattr(deps, "_get_s3_graph_client", build)
+    monkeypatch.setattr(assembly, "create_s3_client", build)
     monkeypatch.setattr(
-        deps.settings, "OBJECT_STORAGE_PROVIDER", ObjectStorageProviderName.S3
+        assembly.settings, "OBJECT_STORAGE_PROVIDER", ObjectStorageProviderName.S3
     )
-    monkeypatch.setattr(deps.settings, "S3_ENDPOINT_URL", "http://minio:9000")
-    monkeypatch.setattr(deps.settings, "S3_BUCKET", "research")
-    monkeypatch.setattr(deps.settings, "S3_ACCESS_KEY_ID", "access")
-    monkeypatch.setattr(deps.settings, "S3_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setattr(assembly.settings, "S3_ENDPOINT_URL", "http://minio:9000")
+    monkeypatch.setattr(assembly.settings, "S3_BUCKET", "research")
+    monkeypatch.setattr(assembly.settings, "S3_ACCESS_KEY_ID", "access")
+    monkeypatch.setattr(assembly.settings, "S3_SECRET_ACCESS_KEY", "secret")
 
-    store = deps.get_graph_artifact_store()
+    store = assembly.build_graph_artifact_store()
 
     assert isinstance(store, S3GraphArtifactStore)
     assert calls == [("http://minio:9000", "access", "secret", "us-east-1")]
@@ -625,7 +625,7 @@ def test_dependency_selects_s3_without_eager_network(
 def test_dependency_selects_vercel_without_eager_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.api import deps
+    from app.jobs import assembly
 
     client = RecordingBlob()
     calls: list[str] = []
@@ -634,15 +634,15 @@ def test_dependency_selects_vercel_without_eager_network(
         calls.append(token)
         return client
 
-    monkeypatch.setattr(deps, "_get_vercel_blob_client", build)
+    monkeypatch.setattr(assembly, "create_vercel_blob_client", build)
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings,
         "OBJECT_STORAGE_PROVIDER",
         ObjectStorageProviderName.VERCEL_BLOB,
     )
-    monkeypatch.setattr(deps.settings, "BLOB_READ_WRITE_TOKEN", "blob-token")
+    monkeypatch.setattr(assembly.settings, "BLOB_READ_WRITE_TOKEN", "blob-token")
 
-    store = deps.get_graph_artifact_store()
+    store = assembly.build_graph_artifact_store()
 
     assert isinstance(store, VercelBlobGraphArtifactStore)
     assert calls == ["blob-token"]

@@ -9,20 +9,22 @@ from loguru import logger
 from rq import Retry
 from sqlmodel import Session, select
 
-from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
-from app.core.ai_clients import (
-    create_chat_model,
-    create_embedding_model,
-    create_fast_chat_model,
-)
 from app.core.config import settings
 from app.core.database import create_database_engine
 from app.filings.sec_client import SecClient
-from app.filings.service import LatestAnnualFilingPreparer
 from app.jobs._filing_index import FilingIndexJobPipeline
 from app.jobs._graph_precompute import (
     GraphPrecomputeServices,
     precompute_supply_chain_graph,
+)
+from app.jobs.assembly import (
+    build_company_intelligence_pipeline,
+    build_filing_index_pipeline,
+    build_graph_artifact_store,
+    build_quota_repository,
+    build_supply_chain_agent,
+    build_supply_chain_graph_pipeline,
+    official_source_collector_context,
 )
 from app.jobs.errors import PipelineStepError
 from app.jobs.pipeline import CompanyIntelligencePipeline
@@ -30,41 +32,14 @@ from app.jobs.rq_backend import RQJobBackend
 from app.jobs.state import prior_state
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
-from app.quota.repository import (
-    PostgresQuotaRepository,
-    QuotaRepository,
-    SQLiteQuotaRepository,
-)
 from app.quota.service import rereserve_job_analysis
-from app.research.openai_generator import OpenAIIntelligenceGenerator
-from app.supply_chain.artifacts import (
-    GraphArtifactError,
-    S3GraphArtifactStore,
-    VercelBlobGraphArtifactStore,
-)
-from app.supply_chain.collector import (
-    OfficialSourceCollectorImpl,
-    SourceCollectionError,
-    extract_pdf_text,
-)
-from app.supply_chain.contracts import GraphArtifactStore
-from app.supply_chain.entity_resolver import (
-    CompanyDirectoryEntry,
-    DeterministicEntityResolver,
-)
+from app.supply_chain.artifacts import GraphArtifactError
+from app.supply_chain.collector import SourceCollectionError
 from app.supply_chain.filing_cache import build_cached_filing_source
-from app.supply_chain.openai_agent import OpenAISupplyChainAgent, SupplyChainAgentError
-from app.supply_chain.pipeline import (
-    SupplyChainGraphPipeline,
-    SupplyChainPipelineServices,
-)
-from app.supply_chain.repository import (
-    GraphPublicationError,
-    SqlSupplyChainGraphRepository,
-)
+from app.supply_chain.openai_agent import SupplyChainAgentError
+from app.supply_chain.pipeline import SupplyChainGraphPipeline
+from app.supply_chain.repository import GraphPublicationError
 from app.supply_chain.reverse_verification import verify_snapshot_edges
-from app.supply_chain.source_policy import PinnedDnsTransport, PinningHostResolver
-from app.supply_chain.validator import validate_for_publication
 
 engine = create_database_engine(settings.SYNC_DATABASE_URI)
 
@@ -212,22 +187,10 @@ async def pipeline_context(
                 settings.SEC_USER_AGENT,
                 max_filing_bytes=settings.MAX_FILING_BYTES,
             )
-            model = create_chat_model(model=settings.RESEARCH_MODEL)
-            generator = OpenAIIntelligenceGenerator(
-                model,
-                settings.RESEARCH_MODEL,
-                structured_output_method=(
-                    settings.LLM_STRUCTURED_OUTPUT_METHOD.value
-                ),
-            )
-            yield CompanyIntelligencePipeline(
+            yield build_company_intelligence_pipeline(
                 session,
-                sec,
-                generator,
-                schema_version=settings.RESEARCH_SCHEMA_VERSION,
-                prompt_version=settings.RESEARCH_PROMPT_VERSION,
-                max_filing_bytes=settings.MAX_FILING_BYTES,
-                indexer=_filing_indexer(session),
+                sec_provider=sec,
+                config=settings,
             )
 
 
@@ -243,14 +206,10 @@ async def filing_index_pipeline_context(
                 settings.SEC_USER_AGENT,
                 max_filing_bytes=settings.MAX_FILING_BYTES,
             )
-            yield FilingIndexJobPipeline(
+            yield build_filing_index_pipeline(
                 session,
-                _filing_indexer(session),
-                LatestAnnualFilingPreparer(
-                    session,
-                    sec,
-                    max_bytes=settings.MAX_FILING_BYTES,
-                ),
+                sec_provider=sec,
+                config=settings,
             )
 
 
@@ -259,10 +218,9 @@ async def graph_pipeline_context(
     job_id: UUID,
 ) -> AsyncIterator[SupplyChainGraphPipeline]:
     with Session(engine) as session:
-        quota = _quota_repository(session)
+        quota = build_quota_repository(session)
         _prepare_retry(session, job_id, quota_repository=quota)
-        resolver = PinningHostResolver()
-        artifact_store = _graph_artifact_store()
+        artifact_store = build_graph_artifact_store(config=settings)
         preloaded_documents = []
         job = session.get(IngestionJob, job_id)
         company = session.get(Company, job.company_id) if job is not None else None
@@ -284,76 +242,28 @@ async def graph_pipeline_context(
             else:
                 if cached_filing is not None:
                     preloaded_documents.append(cached_filing)
-        async with (
-            httpx.AsyncClient(timeout=30, follow_redirects=False) as sec_client,
-            httpx.AsyncClient(
-                timeout=30,
-                follow_redirects=False,
-                transport=PinnedDnsTransport(resolver),
-            ) as source_client,
-        ):
+        async with httpx.AsyncClient(
+            timeout=30, follow_redirects=False
+        ) as sec_client:
             sec = SecClient(
                 sec_client,
                 settings.SEC_USER_AGENT,
                 max_filing_bytes=settings.MAX_FILING_BYTES,
             )
-            collector = OfficialSourceCollectorImpl(
-                sec_provider=sec,
-                client=source_client,
+            async with official_source_collector_context(
+                sec,
                 artifact_store=artifact_store,
-                resolver=resolver,
-                user_agent=settings.SEC_USER_AGENT,
-                source_limit=settings.SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT,
-                per_source_bytes=min(
-                    settings.MAX_FILING_BYTES,
-                    settings.SUPPLY_CHAIN_GRAPH_SOURCE_BYTES,
-                ),
-                total_source_bytes=settings.SUPPLY_CHAIN_GRAPH_SOURCE_BYTES,
-                min_host_interval=0.1,
-                pdf_text_extractor=extract_pdf_text,
                 preloaded_documents=preloaded_documents,
-            )
-            model_id = settings.SUPPLY_CHAIN_GRAPH_MODEL
-            agent = OpenAISupplyChainAgent(
-                model=create_fast_chat_model(
-                    model=model_id,
-                    temperature=0,
-                    timeout=settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS,
-                    max_tokens=settings.SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS,
-                    max_retries=0,
-                ),
-                model_id=model_id,
-                schema_version=settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
-                prompt_version=settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION,
-                stage_timeout_seconds=(
-                    settings.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS
-                ),
-                max_source_tokens=(
-                    settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET
-                ),
-                structured_output_method=(
-                    settings.LLM_STRUCTURED_OUTPUT_METHOD.value
-                ),
-            )
-            yield SupplyChainGraphPipeline(
-                SupplyChainPipelineServices(
-                    session=session,
+                config=settings,
+            ) as collector:
+                agent = build_supply_chain_agent(config=settings)
+                yield build_supply_chain_graph_pipeline(
+                    session,
                     collector=collector,
                     agent=agent,
-                    resolver=_entity_resolver(session),
-                    repository=SqlSupplyChainGraphRepository(session),
                     quota_repository=quota,
-                    validator=validate_for_publication,
-                    schema_version=settings.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
-                    prompt_version=settings.SUPPLY_CHAIN_GRAPH_PROMPT_VERSION,
-                    model_id=model_id,
-                    min_nodes=settings.SUPPLY_CHAIN_GRAPH_MIN_NODES,
-                    max_nodes=settings.SUPPLY_CHAIN_GRAPH_MAX_NODES,
-                    evidence_threshold=(
-                        settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_THRESHOLD
-                    ),
+                    config=settings,
                 )
-            )
 
 
 def _prepare_retry(
@@ -406,76 +316,8 @@ def _prepare_graph_retry(job_id: UUID) -> None:
         _prepare_retry(
             session,
             job_id,
-            quota_repository=_quota_repository(session),
+            quota_repository=build_quota_repository(session),
         )
-
-
-def _quota_repository(session: Session) -> QuotaRepository:
-    if session.bind is not None and session.bind.dialect.name == "postgresql":
-        return PostgresQuotaRepository(session)
-    return SQLiteQuotaRepository(session)
-
-
-def _entity_resolver(session: Session) -> DeterministicEntityResolver:
-    companies = session.exec(select(Company).order_by(Company.id)).all()
-    return DeterministicEntityResolver(
-        tuple(
-            CompanyDirectoryEntry(
-                company_id=company.id,
-                symbol=company.symbol,
-                cik=company.cik,
-                legal_name=company.name,
-            )
-            for company in companies
-            if company.id is not None
-        )
-    )
-
-
-def _filing_indexer(session: Session) -> FilingIndexService:
-    model = create_embedding_model(
-        model=settings.CHAT_EMBEDDING_MODEL,
-        dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
-    )
-    provider = LangChainEmbeddingProvider(
-        model,
-        model_id=settings.CHAT_EMBEDDING_MODEL,
-        dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
-    )
-    return FilingIndexService(
-        session,
-        provider,
-        chunk_schema_version=settings.CHAT_INDEX_SCHEMA_VERSION,
-        target_tokens=settings.CHAT_CHUNK_TARGET_TOKENS,
-        overlap_tokens=settings.CHAT_CHUNK_OVERLAP_TOKENS,
-        minimum_final_tokens=settings.CHAT_CHUNK_MIN_FINAL_TOKENS,
-    )
-
-
-def _graph_artifact_store() -> GraphArtifactStore:
-    if settings.OBJECT_STORAGE_PROVIDER.value == "s3":
-        import boto3
-
-        client = boto3.client(
-            "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
-            aws_access_key_id=settings.S3_ACCESS_KEY_ID,
-            aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
-            region_name="us-east-1",
-        )
-        assert settings.S3_BUCKET is not None
-        return S3GraphArtifactStore(
-            client=client,
-            bucket=settings.S3_BUCKET,
-            prefix=settings.GRAPH_ARTIFACT_PREFIX,
-        )
-    from vercel.blob import AsyncBlobClient
-
-    assert settings.BLOB_READ_WRITE_TOKEN is not None
-    return VercelBlobGraphArtifactStore(
-        client=AsyncBlobClient(token=settings.BLOB_READ_WRITE_TOKEN),
-        prefix=settings.GRAPH_ARTIFACT_PREFIX,
-    )
 
 
 def _bounded_retry() -> Retry:

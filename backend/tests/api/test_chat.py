@@ -24,6 +24,7 @@ from app.chat.schemas import (
     AcceptedEvent,
     ChatQuotaStatus,
     ChatReadiness,
+    ContextSelection,
     ReadinessResource,
     StructuredContextPack,
 )
@@ -75,8 +76,20 @@ def context_pack() -> StructuredContextPack:
 class FakeContextProvider:
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    async def resolve(self, **kwargs: Any) -> StructuredContextPack:
-        self.calls.append(kwargs)
+    async def resolve(
+        self,
+        *,
+        company: Company,
+        selections: list[ContextSelection],
+        locale: str,
+    ) -> StructuredContextPack:
+        self.calls.append(
+            {
+                "company": company,
+                "selections": selections,
+                "locale": locale,
+            }
+        )
         return context_pack()
 
 

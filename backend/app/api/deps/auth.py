@@ -1,0 +1,125 @@
+from collections.abc import Generator
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError
+from sqlmodel import Session, select
+
+from app.auth.contracts import GoogleVerifier
+from app.auth.errors import AuthError
+from app.auth.google import GoogleTokenVerifier
+from app.core.config import settings
+from app.core.database import create_database_engine
+from app.core.errors import DomainError
+from app.core.security import decode_access_token
+from app.models.auth_model import AuthSession
+from app.models.user_model import User
+from app.quota.identity import RequestPrincipal, principal_from_assertion
+from app.quota.repository import (
+    PostgresQuotaRepository,
+    QuotaRepository,
+    SQLiteQuotaRepository,
+)
+
+engine = create_database_engine(settings.SYNC_DATABASE_URI)
+bearer = HTTPBearer(auto_error=False)
+
+
+def get_db() -> Generator[Session, None, None]:
+    with Session(engine) as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(get_db)]
+
+
+def get_google_verifier() -> GoogleVerifier:
+    return GoogleTokenVerifier(settings.GOOGLE_CLIENT_ID)
+
+
+GoogleVerifierDep = Annotated[GoogleVerifier, Depends(get_google_verifier)]
+TokenDep = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+
+
+def resolve_user_from_token(session: Session, token: str) -> User:
+    try:
+        claims = decode_access_token(token)
+    except (JWTError, KeyError, TypeError, ValueError) as error:
+        raise AuthError("AUTH_REQUIRED", 401) from error
+
+    active_session = session.exec(
+        select(AuthSession.id).where(
+            AuthSession.token_family_id == claims.session_id,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.expires_at > datetime.now(UTC),
+        )
+    ).first()
+    user = session.get(User, claims.user_id)
+    if active_session is None or user is None:
+        raise AuthError("AUTH_REQUIRED", 401)
+    if not user.is_active:
+        raise AuthError("AUTH_ACCOUNT_DISABLED", 403)
+    return user
+
+
+def get_current_user(session: SessionDep, token: TokenDep) -> User:
+    if token is None:
+        raise AuthError("AUTH_REQUIRED", 401)
+    return resolve_user_from_token(session, token.credentials)
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_optional_current_user(
+    session: SessionDep,
+    token: TokenDep,
+) -> User | None:
+    if token is None:
+        return None
+    return resolve_user_from_token(session, token.credentials)
+
+
+OptionalCurrentUser = Annotated[
+    User | None,
+    Depends(get_optional_current_user),
+]
+
+
+def get_agent_principal(
+    request: Request,
+    user: OptionalCurrentUser,
+) -> RequestPrincipal:
+    if user is not None:
+        return RequestPrincipal.user(user.id, settings.QUOTA_HASH_SECRET)
+    assertion = request.headers.get("x-guest-assertion")
+    if assertion is None:
+        raise DomainError("GUEST_ASSERTION_REQUIRED", 401)
+    try:
+        return principal_from_assertion(
+            assertion,
+            signing_secret=settings.GUEST_SIGNING_SECRET,
+            hash_secret=settings.QUOTA_HASH_SECRET,
+        )
+    except ValueError as error:
+        raise DomainError("GUEST_ASSERTION_INVALID", 401) from error
+
+
+AgentPrincipal = Annotated[
+    RequestPrincipal,
+    Depends(get_agent_principal),
+]
+
+
+def get_quota_repository(session: SessionDep) -> QuotaRepository:
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        return PostgresQuotaRepository(session)
+    return SQLiteQuotaRepository(session)
+
+
+QuotaRepositoryDep = Annotated[
+    QuotaRepository,
+    Depends(get_quota_repository),
+]

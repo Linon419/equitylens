@@ -12,7 +12,6 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.api.deps import (
     get_db,
-    get_intelligence_generator,
     get_job_backend,
     get_market_data_provider,
     get_optional_current_user,
@@ -93,7 +92,6 @@ def journey() -> Generator[JourneyHarness, None, None]:
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_market_data_provider] = lambda: market
     app.dependency_overrides[get_sec_data_provider] = lambda: sec
-    app.dependency_overrides[get_intelligence_generator] = lambda: generator
     app.dependency_overrides[get_job_backend] = lambda: jobs
     app.dependency_overrides[get_optional_current_user] = optional_user
 

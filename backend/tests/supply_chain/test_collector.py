@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 import pytest
 
-from app.api import deps
 from app.core.errors import DomainError
+from app.jobs import assembly
 from app.providers.contracts import OfficialSourceDiscoveryProvider
 from app.providers.sec import FilingContent, FilingReference
 from app.supply_chain.artifacts import (
@@ -717,11 +717,11 @@ async def test_dependency_wires_bounded_collector_without_network(
 ) -> None:
     provider = SubmissionsProvider(submissions())
     store = InMemoryGraphArtifactStore()
-    monkeypatch.setattr(deps.settings, "SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT", 12)
-    monkeypatch.setattr(deps.settings, "SUPPLY_CHAIN_GRAPH_SOURCE_BYTES", 4096)
-    monkeypatch.setattr(deps.settings, "MAX_FILING_BYTES", 2048)
+    monkeypatch.setattr(assembly.settings, "SUPPLY_CHAIN_GRAPH_SOURCE_LIMIT", 12)
+    monkeypatch.setattr(assembly.settings, "SUPPLY_CHAIN_GRAPH_SOURCE_BYTES", 4096)
+    monkeypatch.setattr(assembly.settings, "MAX_FILING_BYTES", 2048)
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings,
         "SEC_USER_AGENT",
         "EquityLens dependency admin@example.com",
     )
@@ -729,13 +729,11 @@ async def test_dependency_wires_bounded_collector_without_network(
     def pdf_extractor(body: bytes) -> str:
         return "Configured PDF text"
 
-    dependency = deps.get_official_source_collector(
+    async with assembly.official_source_collector_context(
         provider,
-        store,
-        pdf_extractor,
-    )
-    collector = await anext(dependency)
-    try:
+        artifact_store=store,
+        pdf_text_extractor=pdf_extractor,
+    ) as collector:
         assert isinstance(collector, OfficialSourceCollectorImpl)
         assert collector._sec_provider is provider
         assert collector._artifact_store is store
@@ -748,8 +746,6 @@ async def test_dependency_wires_bounded_collector_without_network(
         assert isinstance(collector._resolver, PinningHostResolver)
         assert isinstance(collector._client._transport, PinnedDnsTransport)
         assert collector._pdf_text_extractor is pdf_extractor
-    finally:
-        await dependency.aclose()
 
     assert collector._client.is_closed is True
 

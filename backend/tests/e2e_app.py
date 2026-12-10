@@ -40,7 +40,6 @@ from app.api.deps import (  # noqa: E402
     get_chat_intent_router,
     get_db,
     get_google_verifier,
-    get_intelligence_generator,
     get_job_backend,
     get_market_data_provider,
     get_sec_data_provider,
@@ -51,6 +50,7 @@ from app.chat.intents import AgentRouteDecision  # noqa: E402
 from app.chat.schemas import (  # noqa: E402
     AnswerEvidencePack,
     ChatReadiness,
+    ContextSelection,
     ReadinessResource,
     ResearchAnswerPlan,
     StructuredContextPack,
@@ -236,7 +236,14 @@ GRAPH_LOCALIZATION = graph_localization(GRAPH_ACCEPTED)
 
 
 class E2EChatContextProvider:
-    async def resolve(self, **_kwargs) -> StructuredContextPack:
+    async def resolve(
+        self,
+        *,
+        company: Company,
+        selections: list[ContextSelection],
+        locale: str,
+    ) -> StructuredContextPack:
+        del company, selections, locale
         ready = ReadinessResource(state="ready", action=None)
         return StructuredContextPack(
             items=[],
@@ -542,7 +549,6 @@ app.dependency_overrides[get_db] = override_db
 app.dependency_overrides[get_google_verifier] = E2EGoogleVerifier
 app.dependency_overrides[get_market_data_provider] = lambda: market
 app.dependency_overrides[get_sec_data_provider] = lambda: sec
-app.dependency_overrides[get_intelligence_generator] = lambda: generator
 app.dependency_overrides[get_job_backend] = lambda: jobs
 app.dependency_overrides[get_chat_context_provider] = lambda: chat_context
 app.dependency_overrides[get_chat_evidence_pipeline] = lambda: chat_evidence

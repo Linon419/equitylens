@@ -15,6 +15,7 @@ from app.chat.repository import ConversationRepository
 from app.chat.schemas import (
     AnswerEvidencePack,
     ChatReadiness,
+    ContextSelection,
     MessageCreate,
     ReadinessResource,
     ResearchAnswerPlan,
@@ -76,8 +77,20 @@ class FakeContextProvider:
     error: Exception | None = None
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    async def resolve(self, **kwargs: Any) -> StructuredContextPack:
-        self.calls.append(kwargs)
+    async def resolve(
+        self,
+        *,
+        company: Company,
+        selections: list[ContextSelection],
+        locale: str,
+    ) -> StructuredContextPack:
+        self.calls.append(
+            {
+                "company": company,
+                "selections": selections,
+                "locale": locale,
+            }
+        )
         if self.error is not None:
             raise self.error
         return self.result

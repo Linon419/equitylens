@@ -25,6 +25,7 @@ from app.chat.intents import AgentRouteDecision
 from app.chat.schemas import (
     AnswerEvidencePack,
     ChatReadiness,
+    ContextSelection,
     ReadinessResource,
     ResearchAnswerPlan,
     StructuredContextPack,
@@ -51,7 +52,14 @@ class JourneyHarness:
 class JourneyContextProvider:
     context: StructuredContextPack
 
-    async def resolve(self, **_kwargs) -> StructuredContextPack:
+    async def resolve(
+        self,
+        *,
+        company: Company,
+        selections: list[ContextSelection],
+        locale: str,
+    ) -> StructuredContextPack:
+        del company, selections, locale
         return self.context
 
 

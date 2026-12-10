@@ -10,7 +10,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from app.api import deps
+from app.jobs import assembly
 from app.supply_chain import openai_agent as openai_agent_module
 from app.supply_chain.openai_agent import (
     FetchOfficialSource,
@@ -1339,30 +1339,32 @@ def test_dependency_wires_deterministic_graph_agent(
         def __init__(self, **kwargs: Any) -> None:
             recorded.update(kwargs)
 
-    monkeypatch.setattr(deps, "create_fast_chat_model", Model)
-    monkeypatch.setattr(deps.settings, "SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE", "gpt-test")
+    monkeypatch.setattr(assembly, "create_fast_chat_model", Model)
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings, "SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE", "gpt-test"
+    )
+    monkeypatch.setattr(
+        assembly.settings,
         "SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION",
         "schema-test",
     )
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings,
         "SUPPLY_CHAIN_GRAPH_PROMPT_VERSION",
         "prompt-test",
     )
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings,
         "SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS",
         123,
     )
     monkeypatch.setattr(
-        deps.settings,
+        assembly.settings,
         "SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS",
         4_321,
     )
 
-    agent = deps.get_supply_chain_agent()
+    agent = assembly.build_supply_chain_agent()
 
     assert isinstance(agent, OpenAISupplyChainAgent)
     assert agent.model_id == "gpt-test"

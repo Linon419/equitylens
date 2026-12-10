@@ -32,10 +32,6 @@ class PreparedAnswerEvidence:
     skill_executions: tuple[SkillExecution, ...] = ()
 
 
-class ContextProvider(Protocol):
-    async def resolve(self, **kwargs: Any) -> StructuredContextPack: ...
-
-
 class EvidencePipeline(Protocol):
     async def prepare_internal(self, **kwargs: Any) -> object: ...
 
@@ -193,7 +189,6 @@ __all__ = [
     "AnswerAgent",
     "ChatGraphServices",
     "ChatGraphState",
-    "ContextProvider",
     "ConversationSummarizer",
     "EvidencePipeline",
     "IntentRouter",

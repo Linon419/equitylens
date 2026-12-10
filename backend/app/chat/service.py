@@ -11,12 +11,12 @@ from sqlmodel import Session
 from app.chat.ai_sdk_stream import ChatStreamEvent
 from app.chat.answer_schemas import stored_response_kind
 from app.chat.citation_binding import bind_answer_citations
+from app.chat.contracts import StructuredContextProvider
 from app.chat.intents import AgentRouteDecision
 from app.chat.orchestrator import (
     AnswerAgent,
     ChatGraphServices,
     ChatGraphState,
-    ContextProvider,
     ConversationSummarizer,
     EvidencePipeline,
     IntentRouter,
@@ -52,13 +52,13 @@ from app.quota.identity import RequestPrincipal
 __all__ = [
     "AnswerAgent",
     "CompanyResearchChatService",
-    "ContextProvider",
     "ConversationSummarizer",
     "EvidencePipeline",
     "IntentRouter",
     "MessageCommand",
     "PreparedAnswerEvidence",
     "RetryCommand",
+    "StructuredContextProvider",
 ]
 
 _CONTEXT_LIST = TypeAdapter(list[ContextSelection])
@@ -103,7 +103,7 @@ class CompanyResearchChatService:
         *,
         repository: ConversationRepository,
         quota: ChatQuotaService,
-        context_provider: ContextProvider,
+        context_provider: StructuredContextProvider,
         evidence_pipeline: EvidencePipeline,
         intent_router: IntentRouter,
         answer_agent: AnswerAgent,
