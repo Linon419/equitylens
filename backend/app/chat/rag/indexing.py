@@ -29,7 +29,7 @@ class TiktokenCodec:
         return self._encoding.decode(tokens)
 
 
-class LangChainEmbeddingProvider:
+class OpenAIEmbeddingProvider:
     def __init__(self, model: Any, *, model_id: str, dimensions: int) -> None:
         self._model = model
         self.model_id = model_id

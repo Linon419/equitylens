@@ -7,16 +7,16 @@ from copy import deepcopy
 from typing import Any, Literal
 
 import httpx
-from langchain_core.messages import (
+from loguru import logger
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from app.core.ai_clients import (
     AIMessage,
     BaseMessage,
     HumanMessage,
     SystemMessage,
     ToolMessage,
 )
-from loguru import logger
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-
 from app.supply_chain.contracts import OfficialSourceTools
 from app.supply_chain.prompts import (
     company_payload,

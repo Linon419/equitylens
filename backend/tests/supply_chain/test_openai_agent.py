@@ -8,8 +8,13 @@ from typing import Any
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from app.core.ai_clients import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from app.jobs import assembly
 from app.supply_chain import openai_agent as openai_agent_module
 from app.supply_chain.openai_agent import (

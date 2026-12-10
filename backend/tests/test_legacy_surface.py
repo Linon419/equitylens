@@ -36,6 +36,8 @@ FORBIDDEN_IMPORTS = [
     "passlib",
     "app.utils.general_helpers",
     "app.init_db",
+    "langchain_core",
+    "langchain_openai",
     "langchain_community",
     "langchain.chains",
     "langchain.embeddings",

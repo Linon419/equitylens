@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 from sqlmodel import select
 
-from app.chat.rag.indexing import FilingIndexService, LangChainEmbeddingProvider
+from app.chat.rag.indexing import FilingIndexService, OpenAIEmbeddingProvider
 from app.core.errors import DomainError
 from app.models.chat_model import FilingChunk
 from app.models.research_model import Filing, FilingSection
@@ -46,7 +46,7 @@ class RecordingLangChainEmbeddings:
 @pytest.mark.asyncio
 async def test_nvidia_embedding_provider_marks_passages_and_queries() -> None:
     model = RecordingLangChainEmbeddings()
-    provider = LangChainEmbeddingProvider(
+    provider = OpenAIEmbeddingProvider(
         model,
         model_id="nvidia/nemotron-3-embed-1b",
         dimensions=2_048,

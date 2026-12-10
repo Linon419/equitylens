@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import httpx
 from sqlmodel import Session, select
 
-from app.chat.rag.indexing import FilingIndexService, LangChainEmbeddingProvider
+from app.chat.rag.indexing import FilingIndexService, OpenAIEmbeddingProvider
 from app.core.ai_clients import (
     create_chat_model,
     create_embedding_model,
@@ -59,9 +59,9 @@ def build_quota_repository(session: Session) -> QuotaRepository:
 
 def build_embedding_provider(
     *, config: Settings | None = None
-) -> LangChainEmbeddingProvider:
+) -> OpenAIEmbeddingProvider:
     cfg = config or settings
-    return LangChainEmbeddingProvider(
+    return OpenAIEmbeddingProvider(
         create_embedding_model(
             model=cfg.CHAT_EMBEDDING_MODEL,
             dimensions=cfg.CHAT_EMBEDDING_DIMENSIONS,

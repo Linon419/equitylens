@@ -186,9 +186,10 @@ as citable evidence before the model writes the investor-facing explanation.
 
 EquityLens uses GPT-5.6 as a configurable research-reasoning and structured-
 generation layer. OpenAI's current model guide states that the `gpt-5.6` alias
-routes to `gpt-5.6-sol`, the flagship GPT-5.6 model. The Responses API is used
-for agentic routing and answer planning, while LangChain's `ChatOpenAI` adapter
-handles schema-constrained generation and tool-bound research stages.
+routes to `gpt-5.6-sol`, the flagship GPT-5.6 model. The Responses API and
+`pydantic-ai` handle agentic routing and answer planning, while a thin native
+`AsyncOpenAI` adapter (`backend/app/core/ai_clients.py`) handles
+schema-constrained generation, embeddings, and tool-bound research stages.
 
 | Workflow | GPT-5.6 responsibility | Deterministic application responsibility |
 |---|---|---|

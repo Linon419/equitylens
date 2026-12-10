@@ -1,9 +1,9 @@
 import json
 from typing import Any, TypeVar
 
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
+from app.core.ai_clients import OpenAIChatClient
 from app.research.output_normalizer import normalize_json_result
 from app.research.prompts import (
     DRAFT_SYSTEM_PROMPT,
@@ -25,7 +25,7 @@ StructuredResult = TypeVar("StructuredResult", bound=BaseModel)
 class OpenAIIntelligenceGenerator:
     def __init__(
         self,
-        model: ChatOpenAI,
+        model: OpenAIChatClient | Any,
         model_id: str,
         *,
         structured_output_method: str = "json_schema",

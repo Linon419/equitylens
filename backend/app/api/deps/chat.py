@@ -25,7 +25,7 @@ from app.chat.evidence_pipeline import (
 )
 from app.chat.market.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
-from app.chat.rag.indexing import LangChainEmbeddingProvider
+from app.chat.rag.indexing import OpenAIEmbeddingProvider
 from app.chat.rag.retrieval import (
     DeterministicQueryRewriter,
     HybridFilingRetriever,
@@ -55,8 +55,8 @@ from app.core.blob_storage import (
 from app.core.config import MarketDataProviderName, settings
 
 
-def get_chat_embedding_provider() -> LangChainEmbeddingProvider:
-    return LangChainEmbeddingProvider(
+def get_chat_embedding_provider() -> OpenAIEmbeddingProvider:
+    return OpenAIEmbeddingProvider(
         create_embedding_model(
             model=settings.CHAT_EMBEDDING_MODEL,
             dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
@@ -67,7 +67,7 @@ def get_chat_embedding_provider() -> LangChainEmbeddingProvider:
 
 
 ChatEmbeddingProviderDep = Annotated[
-    LangChainEmbeddingProvider,
+    OpenAIEmbeddingProvider,
     Depends(get_chat_embedding_provider),
 ]
 
