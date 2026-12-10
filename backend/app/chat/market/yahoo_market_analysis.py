@@ -9,15 +9,15 @@ from urllib.parse import quote
 import yfinance as yf
 from loguru import logger
 
-from app.chat.market_analysis_skills import (
+from app.chat.market.market_analysis_skills import (
     FINANCE_SKILLS_UPSTREAM_COMMIT,
     FINANCE_SKILLS_UPSTREAM_REPOSITORY,
     FINANCE_SKILLS_UPSTREAM_VERSION,
     MarketAnalysisSkill,
 )
+from app.chat.market.yahoo_market_data import json_safe, mapping, read
+from app.chat.market.yahoo_market_payloads import build_skill_payload
 from app.chat.schemas import ApprovedEvidenceRecord, EvidenceCandidate
-from app.chat.yahoo_market_data import json_safe, mapping, read
-from app.chat.yahoo_market_payloads import build_skill_payload
 from app.models.company_model import Company
 
 MetricPath = tuple[str | int, ...]

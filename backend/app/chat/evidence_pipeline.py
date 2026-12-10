@@ -9,11 +9,15 @@ from uuid import UUID
 
 from loguru import logger
 
+from app.chat.agent.intents import RetrievalStrategy
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.chat.contracts import MarketAnalysisProvider
-from app.chat.intents import RetrievalStrategy
-from app.chat.market_analysis_skills import MarketAnalysisSkill, requires_recent_news
+from app.chat.market.market_analysis_skills import (
+    MarketAnalysisSkill,
+    requires_recent_news,
+)
 from app.chat.orchestrator import PreparedAnswerEvidence
-from app.chat.retrieval import HybridFilingRetriever, RewriteRequest
+from app.chat.rag.retrieval import HybridFilingRetriever, RewriteRequest
 from app.chat.runtime_metrics import record_provider_call
 from app.chat.schemas import (
     AnswerEvidencePack,
@@ -23,8 +27,7 @@ from app.chat.schemas import (
 )
 from app.chat.skills.contracts import SkillExecution
 from app.chat.skills.executor import DeterministicSkillExecutor
-from app.chat.structured_repository import SqlStructuredContextRepository
-from app.chat.web_search import (
+from app.chat.web.web_search import (
     BoundedWebSearchService,
     SelectedWebPage,
     WebSearchRequest,

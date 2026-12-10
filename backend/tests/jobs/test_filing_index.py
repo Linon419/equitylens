@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime
 import pytest
 from sqlmodel import select
 
-from app.chat.indexing import FilingIndexResult
+from app.chat.rag.indexing import FilingIndexResult
 from app.jobs._filing_index import (
     FilingIndexJobPipeline,
     FilingIndexSynchronizationServices,

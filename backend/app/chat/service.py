@@ -8,11 +8,11 @@ from loguru import logger
 from pydantic import TypeAdapter, ValidationError
 from sqlmodel import Session
 
+from app.chat.agent.answer_schemas import stored_response_kind
+from app.chat.agent.citation_binding import bind_answer_citations
+from app.chat.agent.intents import AgentRouteDecision
 from app.chat.ai_sdk_stream import ChatStreamEvent
-from app.chat.answer_schemas import stored_response_kind
-from app.chat.citation_binding import bind_answer_citations
 from app.chat.contracts import StructuredContextProvider
-from app.chat.intents import AgentRouteDecision
 from app.chat.orchestrator import (
     AnswerAgent,
     ChatGraphServices,

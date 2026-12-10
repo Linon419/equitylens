@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from bs4 import BeautifulSoup
 
-from app.chat.web_discovery import canonicalize_url
+from app.chat.web.web_discovery import canonicalize_url
 from app.supply_chain.collector import SourceCollectionError, extract_official_text
 from app.supply_chain.source_policy import (
     HostResolver,

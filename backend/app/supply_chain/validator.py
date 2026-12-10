@@ -1,21 +1,6 @@
 from collections.abc import Iterable
 from typing import Literal
 
-from app.supply_chain._validator_evidence import (
-    apply_edge_gates,
-    evidence_coverage,
-    simple_rejection,
-    source_integrity,
-)
-from app.supply_chain._validator_localization import (
-    GraphLocalizationError,
-    validate_localization,
-)
-from app.supply_chain._validator_topology import (
-    deduplicate_edges,
-    remove_cycles,
-    select_public_topology,
-)
 from app.supply_chain.schemas import (
     AcceptedGraph,
     EdgeRejection,
@@ -24,6 +9,21 @@ from app.supply_chain.schemas import (
     GraphVerification,
     OfficialSourceDocument,
     OfficialSourceMetadata,
+)
+from app.supply_chain.validation.evidence import (
+    apply_edge_gates,
+    evidence_coverage,
+    simple_rejection,
+    source_integrity,
+)
+from app.supply_chain.validation.localization import (
+    GraphLocalizationError,
+    validate_localization,
+)
+from app.supply_chain.validation.topology import (
+    deduplicate_edges,
+    remove_cycles,
+    select_public_topology,
 )
 
 __all__ = [

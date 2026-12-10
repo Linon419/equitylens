@@ -7,9 +7,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from app.chat.artifacts import StoredWebArtifact, WebArtifactPage
 from app.chat.contracts import WebArtifactWriter, WebPageFetcher, WebSearchProvider
-from app.chat.web_discovery import (
+from app.chat.web.artifacts import StoredWebArtifact, WebArtifactPage
+from app.chat.web.web_discovery import (
     OpenAIWebSearchProvider,
     SearchCall,
     SearchCandidate,
@@ -19,8 +19,8 @@ from app.chat.web_discovery import (
     canonicalize_url,
     normalize_queries,
 )
-from app.chat.web_fetcher import FetchedWebPage, PinnedWebPageFetcher
-from app.chat.web_trace import WebSearchTraceRecord, build_web_traces
+from app.chat.web.web_fetcher import FetchedWebPage, PinnedWebPageFetcher
+from app.chat.web.web_trace import WebSearchTraceRecord, build_web_traces
 
 __all__ = [
     "BoundedWebSearchService",

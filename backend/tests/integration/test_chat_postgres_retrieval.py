@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.chat.retrieval import SqlFilingChunkRepository
+from app.chat.rag.retrieval import SqlFilingChunkRepository
 from app.models.chat_model import FilingChunk
 from app.models.company_model import Company
 from app.models.research_model import Filing, FilingSection

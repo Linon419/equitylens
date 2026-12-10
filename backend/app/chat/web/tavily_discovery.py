@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.chat.web_discovery import (
+from app.chat.web.web_discovery import (
     SearchCall,
     SearchCandidate,
     SearchDiscovery,

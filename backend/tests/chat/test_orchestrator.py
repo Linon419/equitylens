@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.chat.intents import AgentRouteDecision
+from app.chat.agent.intents import AgentRouteDecision
 from app.chat.orchestrator import (
     ChatGraphServices,
     PreparedAnswerEvidence,

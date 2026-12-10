@@ -1,5 +1,5 @@
-from app.chat.intents import AgentRouteDecision
-from app.chat.market_analysis_skills import infer_market_analysis_skills
+from app.chat.agent.intents import AgentRouteDecision
+from app.chat.market.market_analysis_skills import infer_market_analysis_skills
 
 _SECTION_READ_MARKERS = (
     "主要盈利",

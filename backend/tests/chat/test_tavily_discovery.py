@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.chat.tavily_discovery import TavilyWebSearchProvider
+from app.chat.web.tavily_discovery import TavilyWebSearchProvider
 
 
 class FakeRunnable:

@@ -21,7 +21,7 @@ from app.api.deps import (
     get_db,
     get_sec_data_provider,
 )
-from app.chat.intents import AgentRouteDecision
+from app.chat.agent.intents import AgentRouteDecision
 from app.chat.schemas import (
     AnswerEvidencePack,
     ChatReadiness,

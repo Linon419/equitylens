@@ -2,16 +2,16 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
+from app.chat.context.structured_repository import (
+    GraphCitationRecord,
+    SqlStructuredContextRepository,
+)
 from app.chat.schemas import (
     BusinessClaimContext,
     EvidenceCandidate,
     StructuredContextItem,
     SupplyChainEdgeContext,
     SupplyChainNodeContext,
-)
-from app.chat.structured_repository import (
-    GraphCitationRecord,
-    SqlStructuredContextRepository,
 )
 from app.core.errors import DomainError
 from app.models.company_model import Company

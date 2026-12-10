@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.chat.artifacts import (
+from app.chat.web.artifacts import (
     ChatArtifactError,
     S3ChatArtifactStore,
     VercelBlobChatArtifactStore,

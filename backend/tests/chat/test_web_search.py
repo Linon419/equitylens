@@ -8,8 +8,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from app.chat.artifacts import StoredWebArtifact, WebArtifactPage
-from app.chat.web_search import (
+from app.chat.web.artifacts import StoredWebArtifact, WebArtifactPage
+from app.chat.web.web_search import (
     BoundedWebSearchService,
     FetchedWebPage,
     OpenAIWebSearchProvider,

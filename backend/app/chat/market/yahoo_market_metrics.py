@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from app.chat.yahoo_market_data import (
+from app.chat.market.yahoo_market_data import (
     close_returns,
     column,
     history,

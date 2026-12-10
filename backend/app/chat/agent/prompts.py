@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.chat.market_analysis_skills import (
+from app.chat.market.market_analysis_skills import (
     MarketAnalysisSkill,
     market_analysis_playbook,
     requires_short_horizon_price_scenario,

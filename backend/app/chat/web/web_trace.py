@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from app.chat.web_discovery import (
+from app.chat.web.web_discovery import (
     SearchDiscovery,
     SourceClassifier,
     canonicalize_url,
@@ -11,7 +11,7 @@ from app.chat.web_discovery import (
 )
 
 if TYPE_CHECKING:
-    from app.chat.web_search import SelectedWebPage
+    from app.chat.web.web_search import SelectedWebPage
 
 
 @dataclass(frozen=True, slots=True)

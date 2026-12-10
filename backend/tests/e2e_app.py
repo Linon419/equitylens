@@ -46,7 +46,7 @@ from app.api.deps import (  # noqa: E402
 )
 from app.auth.contracts import GoogleIdentity  # noqa: E402
 from app.auth.errors import AuthError  # noqa: E402
-from app.chat.intents import AgentRouteDecision  # noqa: E402
+from app.chat.agent.intents import AgentRouteDecision  # noqa: E402
 from app.chat.schemas import (  # noqa: E402
     AnswerEvidencePack,
     ChatReadiness,

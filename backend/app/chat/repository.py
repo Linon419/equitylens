@@ -8,7 +8,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import Session, select
 
 from app.chat.schemas import CitationSnapshot
-from app.chat.web_trace import WebSearchTraceRecord
+from app.chat.web.web_trace import WebSearchTraceRecord
 from app.models.chat_model import (
     ChatQuotaLedger,
     CompanyConversation,

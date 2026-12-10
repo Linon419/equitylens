@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from time import perf_counter_ns
 from typing import Any, Protocol, TypedDict
 
-from app.chat.intents import AgentRouteDecision
+from app.chat.agent.intents import AgentRouteDecision
 from app.chat.runtime_metrics import (
     RuntimeMetrics,
     begin_runtime_metrics,
@@ -17,7 +17,7 @@ from app.chat.schemas import (
     StructuredContextPack,
 )
 from app.chat.skills.contracts import SkillExecution
-from app.chat.web_trace import WebSearchTraceRecord
+from app.chat.web.web_trace import WebSearchTraceRecord
 
 STAGE_ROUTE = "route"
 STAGE_RETRIEVAL = "retrieval"

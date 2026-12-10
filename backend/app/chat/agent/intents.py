@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.chat.market_analysis_skills import MarketAnalysisSkill
+from app.chat.market.market_analysis_skills import MarketAnalysisSkill
 
 InteractionMode = Literal["conversation", "clarification", "research"]
 RetrievalStrategy = Literal["targeted_search", "section_read", "hybrid"]

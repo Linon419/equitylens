@@ -7,8 +7,8 @@ from uuid import UUID
 import tiktoken
 from sqlmodel import Session, select
 
-from app.chat.chunker import SectionChunk, TokenCodec, chunk_section
 from app.chat.contracts import EmbeddingProvider
+from app.chat.rag.chunker import SectionChunk, TokenCodec, chunk_section
 from app.core.errors import DomainError
 from app.filings.evidence import filing_evidence_set
 from app.models.chat_model import FilingChunk

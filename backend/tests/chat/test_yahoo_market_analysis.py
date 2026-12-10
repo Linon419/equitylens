@@ -4,10 +4,10 @@ import pandas as pd
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from app.chat.pydantic_agents import PydanticAIAnswerAgent
+from app.chat.agent.pydantic_agents import PydanticAIAnswerAgent
+from app.chat.market.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
 from app.chat.skills.executor import DeterministicSkillExecutor
-from app.chat.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.models.company_model import Company
 
 NOW = datetime(2026, 7, 15, 12, tzinfo=UTC)

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.chat.fallbacks import DeterministicCompanyRouter
+from app.chat.agent.fallbacks import DeterministicCompanyRouter
 from benchmarks.chat_runtime import (
     benchmark_langgraph,
     benchmark_orchestrator,

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.chat.citation_binding import bind_answer_citations
+from app.chat.agent.citation_binding import bind_answer_citations
 from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "chat"

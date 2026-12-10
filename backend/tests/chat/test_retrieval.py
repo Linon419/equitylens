@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from app.chat.retrieval import (
+from app.chat.rag.retrieval import (
     ChunkCandidate,
     DeterministicQueryRewriter,
     HybridFilingRetriever,

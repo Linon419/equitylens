@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from app.chat.market_analysis_skills import (
+from app.chat.market.market_analysis_skills import (
     FINANCE_SKILLS_UPSTREAM_COMMIT,
     FINANCE_SKILLS_UPSTREAM_REPOSITORY,
     FINANCE_SKILLS_UPSTREAM_VERSION,

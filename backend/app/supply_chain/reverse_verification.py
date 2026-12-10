@@ -23,7 +23,7 @@ from uuid import UUID
 from loguru import logger
 from sqlmodel import Session, select
 
-from app.chat.structured_repository import SqlStructuredContextRepository
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.companies.service import get_or_create_company
 from app.filings.service import download_latest_annual_filing
 from app.models.company_model import Company

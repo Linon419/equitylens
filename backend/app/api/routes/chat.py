@@ -17,12 +17,13 @@ from app.api.deps import (
     SecDataProviderDep,
     SessionDep,
 )
+from app.chat.agent.answer_schemas import stored_response_kind
 from app.chat.ai_sdk_stream import (
     AI_SDK_STREAM_HEADERS,
     ChatStreamEvent,
     encode_ai_sdk_stream,
 )
-from app.chat.answer_schemas import stored_response_kind
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.chat.schemas import (
     ChatQuotaStatus,
     ChatReadiness,
@@ -36,7 +37,6 @@ from app.chat.schemas import (
     RetryCreate,
 )
 from app.chat.service import MessageCommand, RetryCommand
-from app.chat.structured_repository import SqlStructuredContextRepository
 from app.companies.service import get_or_create_company
 from app.core.config import settings
 from app.core.errors import DomainError

@@ -2,6 +2,9 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session
 
+from app.chat.context.structured_entities import EntityContextResolver
+from app.chat.context.structured_metrics import LABELS, MetricContextResolver
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.chat.schemas import (
     BusinessClaimContext,
     ChatReadiness,
@@ -16,9 +19,6 @@ from app.chat.schemas import (
     SupplyChainEdgeContext,
     SupplyChainNodeContext,
 )
-from app.chat.structured_entities import EntityContextResolver
-from app.chat.structured_metrics import LABELS, MetricContextResolver
-from app.chat.structured_repository import SqlStructuredContextRepository
 from app.core.errors import DomainError
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.chat.chunker import chunk_section
+from app.chat.rag.chunker import chunk_section
 
 
 @dataclass

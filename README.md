@@ -219,13 +219,13 @@ Implementation entry points:
   runs structured company-intelligence generation.
 - [`backend/app/supply_chain/openai_agent.py`](backend/app/supply_chain/openai_agent.py)
   drives graph research with bounded tools and schemas.
-- [`backend/app/chat/pydantic_agents.py`](backend/app/chat/pydantic_agents.py)
+- [`backend/app/chat/agent/pydantic_agents.py`](backend/app/chat/agent/pydantic_agents.py)
   handles typed conversation routing and answer validation.
 - [`backend/app/chat/orchestrator.py`](backend/app/chat/orchestrator.py) runs the
   low-overhead research stages and preserves the AI SDK stream contract.
 - [`backend/app/chat/skills/registry.py`](backend/app/chat/skills/registry.py)
   loads selected vendored finance skills once and compiles bounded prompts.
-- [`backend/app/chat/citation_binding.py`](backend/app/chat/citation_binding.py)
+- [`backend/app/chat/agent/citation_binding.py`](backend/app/chat/agent/citation_binding.py)
   keeps final claims attached to durable evidence.
 
 Official reference: [OpenAI, GPT-5.6 model guide](https://developers.openai.com/api/docs/guides/latest-model.md).
@@ -237,7 +237,7 @@ Official reference: [OpenAI, GPT-5.6 model guide](https://developers.openai.com/
 | AI proposes; deterministic services publish | Model judgment remains useful while source, quota, schema, and persistence guarantees stay testable | [Platform design](docs/superpowers/specs/2026-07-13-us-equity-research-platform-design.md) |
 | Every important claim carries a durable excerpt | Investors and judges can inspect the evidence behind an answer | [Research chat design](docs/superpowers/specs/2026-07-14-company-research-chat-design.md) |
 | Graph edges separate verified relationships from potential leads | Sparse corporate disclosures can be represented without overstating confidence | [Agentic graph design](docs/superpowers/specs/2026-07-14-agentic-supply-chain-graph-design.md) |
-| Market analysis uses bounded specialist playbooks | Tool selection stays interpretable and computed metrics remain reproducible | [`market_analysis_skills.py`](backend/app/chat/market_analysis_skills.py) |
+| Market analysis uses bounded specialist playbooks | Tool selection stays interpretable and computed metrics remain reproducible | [`market_analysis_skills.py`](backend/app/chat/market/market_analysis_skills.py) |
 | Deployment providers sit behind contracts | Docker and Vercel+VPS share domain logic and Redis/RQ workers while using different object-storage adapters | [Deployment guide](docs/deployment.md) |
 
 The detailed specs and plans under [`docs/superpowers`](docs/superpowers) show

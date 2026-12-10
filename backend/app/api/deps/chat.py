@@ -14,35 +14,35 @@ from pydantic_ai.models.openai import (
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from app.api.deps.auth import SessionDep
-from app.chat.artifacts import (
-    ChatArtifactStore,
-    S3ChatArtifactStore,
-    VercelBlobChatArtifactStore,
-    WebArtifactArchive,
-)
+from app.chat.agent.fallbacks import DeterministicCompanyRouter
+from app.chat.agent.pydantic_agents import PydanticAIAnswerAgent, PydanticAIIntentRouter
+from app.chat.context.structured_context import StructuredContextService
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.chat.contracts import StructuredContextProvider
 from app.chat.evidence_pipeline import (
     CompanyResearchEvidencePipeline,
     DeterministicConversationSummarizer,
 )
-from app.chat.fallbacks import DeterministicCompanyRouter
-from app.chat.indexing import LangChainEmbeddingProvider
-from app.chat.pydantic_agents import PydanticAIAnswerAgent, PydanticAIIntentRouter
+from app.chat.market.yahoo_market_analysis import YahooMarketAnalysisProvider
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
-from app.chat.repository import ConversationRepository
-from app.chat.retrieval import (
+from app.chat.rag.indexing import LangChainEmbeddingProvider
+from app.chat.rag.retrieval import (
     DeterministicQueryRewriter,
     HybridFilingRetriever,
     SqlFilingChunkRepository,
 )
+from app.chat.repository import ConversationRepository
 from app.chat.service import CompanyResearchChatService
-from app.chat.structured_context import StructuredContextService
-from app.chat.structured_repository import SqlStructuredContextRepository
-from app.chat.tavily_discovery import TavilyWebSearchProvider
-from app.chat.web_discovery import OpenAIWebSearchProvider, SourceClassifier
-from app.chat.web_fetcher import PinnedWebPageFetcher
-from app.chat.web_search import BoundedWebSearchService
-from app.chat.yahoo_market_analysis import YahooMarketAnalysisProvider
+from app.chat.web.artifacts import (
+    ChatArtifactStore,
+    S3ChatArtifactStore,
+    VercelBlobChatArtifactStore,
+    WebArtifactArchive,
+)
+from app.chat.web.tavily_discovery import TavilyWebSearchProvider
+from app.chat.web.web_discovery import OpenAIWebSearchProvider, SourceClassifier
+from app.chat.web.web_fetcher import PinnedWebPageFetcher
+from app.chat.web.web_search import BoundedWebSearchService
 from app.core.ai_clients import (
     create_embedding_model,
     create_fast_chat_model,

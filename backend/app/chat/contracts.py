@@ -4,16 +4,16 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
 if TYPE_CHECKING:
-    from app.chat.artifacts import StoredWebArtifact, WebArtifactPage
-    from app.chat.market_analysis_skills import MarketAnalysisSkill
-    from app.chat.retrieval import ChunkCandidate, QueryRewrite, RewriteRequest
+    from app.chat.market.market_analysis_skills import MarketAnalysisSkill
+    from app.chat.rag.retrieval import ChunkCandidate, QueryRewrite, RewriteRequest
     from app.chat.schemas import (
         ApprovedEvidenceRecord,
         ContextSelection,
         StructuredContextPack,
     )
-    from app.chat.web_discovery import SearchDiscovery
-    from app.chat.web_fetcher import FetchedWebPage
+    from app.chat.web.artifacts import StoredWebArtifact, WebArtifactPage
+    from app.chat.web.web_discovery import SearchDiscovery
+    from app.chat.web.web_fetcher import FetchedWebPage
     from app.models.company_model import Company
 
 

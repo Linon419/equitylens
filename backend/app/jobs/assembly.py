@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import httpx
 from sqlmodel import Session, select
 
-from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
+from app.chat.rag.indexing import FilingIndexService, LangChainEmbeddingProvider
 from app.core.ai_clients import (
     create_chat_model,
     create_embedding_model,

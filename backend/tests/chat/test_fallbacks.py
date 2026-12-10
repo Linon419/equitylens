@@ -1,6 +1,6 @@
 import pytest
 
-from app.chat.fallbacks import DeterministicCompanyRouter
+from app.chat.agent.fallbacks import DeterministicCompanyRouter
 
 
 @pytest.mark.asyncio

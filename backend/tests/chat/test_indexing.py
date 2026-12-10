@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 from sqlmodel import select
 
-from app.chat.indexing import FilingIndexService, LangChainEmbeddingProvider
+from app.chat.rag.indexing import FilingIndexService, LangChainEmbeddingProvider
 from app.core.errors import DomainError
 from app.models.chat_model import FilingChunk
 from app.models.research_model import Filing, FilingSection

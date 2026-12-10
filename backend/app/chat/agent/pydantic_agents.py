@@ -22,24 +22,24 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.models import Model
 
-from app.chat.fallbacks import (
+from app.chat.agent.fallbacks import (
     DeterministicCompanyRouter,
     fast_company_overview_route,
     fast_conversation_route,
     routing_fallback,
 )
-from app.chat.intents import AgentRouteDecision
-from app.chat.market_analysis_skills import (
+from app.chat.agent.intents import AgentRouteDecision
+from app.chat.agent.prompts import ANSWER_SYSTEM_PROMPT, AnswerPlanningRequest
+from app.chat.market.market_analysis_skills import (
     MarketAnalysisSkill,
     ensure_market_analysis_skills,
     infer_market_analysis_skills,
     requires_short_horizon_price_scenario,
 )
-from app.chat.price_scenarios import (
+from app.chat.market.price_scenarios import (
     ensure_price_scenario_answer,
     price_scenario_contract_satisfied,
 )
-from app.chat.prompts import ANSWER_SYSTEM_PROMPT, AnswerPlanningRequest
 from app.chat.runtime_metrics import record_model_usage, record_prompt_bytes
 from app.chat.schemas import AnswerEvidencePack, ResearchAnswerPlan
 from app.chat.skills.contracts import SkillExecution, SkillSelection

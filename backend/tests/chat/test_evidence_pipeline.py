@@ -7,12 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.chat.artifacts import StoredWebArtifact
 from app.chat.evidence_pipeline import (
     CompanyResearchEvidencePipeline,
     DeterministicConversationSummarizer,
 )
-from app.chat.retrieval import ChunkCandidate, FilingRetrievalResult
+from app.chat.rag.retrieval import ChunkCandidate, FilingRetrievalResult
 from app.chat.runtime_metrics import (
     RuntimeMetrics,
     begin_runtime_metrics,
@@ -27,7 +26,8 @@ from app.chat.schemas import (
     ReadinessResource,
     StructuredContextPack,
 )
-from app.chat.web_search import SelectedWebPage, WebSearchResult
+from app.chat.web.artifacts import StoredWebArtifact
+from app.chat.web.web_search import SelectedWebPage, WebSearchResult
 from app.models.company_model import Company
 from app.models.research_model import Filing
 from app.quota.identity import RequestPrincipal

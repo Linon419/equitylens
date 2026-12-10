@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from app.chat.indexing import FilingIndexResult
+from app.chat.rag.indexing import FilingIndexResult
 from app.core.errors import DomainError
 from app.jobs.errors import JobDispatchError, PipelineStepError
 from app.jobs.schemas import (

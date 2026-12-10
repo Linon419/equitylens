@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlmodel import Session, select
 
-from app.chat.intents import AgentRouteDecision
+from app.chat.agent.intents import AgentRouteDecision
 from app.chat.quota import ChatQuotaService, SqlChatQuotaRepository
 from app.chat.repository import ConversationRepository
 from app.chat.schemas import (
@@ -27,7 +27,7 @@ from app.chat.service import (
     PreparedAnswerEvidence,
     RetryCommand,
 )
-from app.chat.web_trace import WebSearchTraceRecord
+from app.chat.web.web_trace import WebSearchTraceRecord
 from app.core.errors import DomainError
 from app.models.chat_model import (
     ChatQuotaLedger,

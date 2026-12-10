@@ -6,6 +6,8 @@ from uuid import UUID
 import pytest
 from sqlmodel import Session
 
+from app.chat.context.structured_context import StructuredContextService
+from app.chat.context.structured_repository import SqlStructuredContextRepository
 from app.chat.schemas import (
     BusinessClaimContext,
     FinancialMetricContext,
@@ -13,8 +15,6 @@ from app.chat.schemas import (
     SupplyChainEdgeContext,
     SupplyChainNodeContext,
 )
-from app.chat.structured_context import StructuredContextService
-from app.chat.structured_repository import SqlStructuredContextRepository
 from app.core.errors import DomainError
 from app.models.chat_model import FilingChunk
 from app.models.company_model import Company

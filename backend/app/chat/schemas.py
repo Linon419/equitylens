@@ -12,7 +12,7 @@ from pydantic import (
     field_validator,
 )
 
-from app.chat import answer_schemas as _answer_schemas
+from app.chat.agent import answer_schemas as _answer_schemas
 
 AnswerEvidencePack = _answer_schemas.AnswerEvidencePack
 AnswerPoint = _answer_schemas.AnswerPoint

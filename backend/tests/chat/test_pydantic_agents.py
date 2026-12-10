@@ -9,7 +9,7 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.models.test import TestModel
 
-from app.chat.pydantic_agents import (
+from app.chat.agent.pydantic_agents import (
     AnswerProviderError,
     PydanticAIAnswerAgent,
     PydanticAIIntentRouter,

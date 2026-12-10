@@ -12,13 +12,13 @@ from uuid import uuid4
 
 from pydantic_ai.models.test import TestModel
 
-from app.chat.intents import AgentRouteDecision
+from app.chat.agent.intents import AgentRouteDecision
+from app.chat.agent.pydantic_agents import PydanticAIAnswerAgent, PydanticAIIntentRouter
 from app.chat.orchestrator import (
     ChatGraphServices,
     PreparedAnswerEvidence,
     ResearchOrchestrator,
 )
-from app.chat.pydantic_agents import PydanticAIAnswerAgent, PydanticAIIntentRouter
 from app.chat.runtime_metrics import (
     RuntimeMetrics,
     begin_runtime_metrics,
