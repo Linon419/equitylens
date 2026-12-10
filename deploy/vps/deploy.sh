@@ -226,7 +226,7 @@ esac
 
 TARGET_PORT="$(slot_port "$TARGET_SLOT")"
 EXPECTED_API_VERSION=""
-if [ -f "$OPENAPI_FILE" ]; then
+if [ "$ROLLBACK" != "true" ] && [ -f "$OPENAPI_FILE" ]; then
   EXPECTED_API_VERSION="$(sed -n 's/.*"x-api-version": "\([^"]*\)".*/\1/p' "$OPENAPI_FILE" | head -n 1)"
 fi
 

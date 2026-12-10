@@ -237,6 +237,9 @@ def test_blue_green_deployment_and_ci_release_workflows_are_self_consistent() ->
     caddyfile = (ROOT / "deploy" / "vps" / "Caddyfile").read_text(encoding="utf-8")
     assert "import /etc/caddy/state/upstream.caddy" in caddyfile
 
+    deploy_sh = (ROOT / "deploy" / "vps" / "deploy.sh").read_text(encoding="utf-8")
+    assert '[ "$ROLLBACK" != "true" ] && [ -f "$OPENAPI_FILE" ]' in deploy_sh
+
     ci_path = ROOT / ".github" / "workflows" / "ci.yml"
     ci = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
     assert {"changes", "invariants", "backend", "frontend", "e2e"} <= set(ci["jobs"])
