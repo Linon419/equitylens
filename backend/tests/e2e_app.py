@@ -16,8 +16,6 @@ ENV = {
     "DATABASE_URL": f"sqlite:///{TEST_DATABASE}",
     "OPENAI_API_KEY": "e2e-openai-key",
     "OPENAI_ORGANIZATION": "e2e-organization",
-    "FIRST_SUPERUSER": "admin@example.com",
-    "FIRST_SUPERUSER_PASSWORD": "e2e-password",
     "GOOGLE_CLIENT_ID": "e2e-client",
     "FRONTEND_URL": "http://127.0.0.1:3000",
     "SEC_USER_AGENT": "EquityLens e2e admin@example.com",

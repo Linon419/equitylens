@@ -12,7 +12,7 @@ import {
   intelligenceFixture,
   marketFixture,
   supplyChainGraphCachedFixture,
-} from "../test-fixtures";
+} from "@/test/company-fixtures";
 
 describe("typed chat context actions", () => {
   afterEach(cleanup);

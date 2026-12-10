@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { SupplyChainGraphNode } from "@/lib/research/types";
 
 import { layoutSupplyChainGraph } from "./supply-chain-layout";
-import { supplyChainGraphFixture } from "./test-fixtures";
+import { supplyChainGraphFixture } from "@/test/company-fixtures";
 
 describe("layoutSupplyChainGraph", () => {
   it("places stable layers in left-to-right columns", () => {

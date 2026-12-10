@@ -4,7 +4,6 @@ from sqlmodel import Session, select
 from app.auth.account_service import authenticate_google
 from app.auth.contracts import GoogleIdentity
 from app.auth.errors import AuthError
-from app.crud import user_crud
 from app.models.auth_model import ExternalIdentity
 from app.models.user_model import User
 
@@ -102,20 +101,24 @@ def test_disabled_google_account_is_rejected(db_session: Session) -> None:
     assert error.value.status_code == 403
 
 
-def test_password_authentication_safely_ignores_google_user(
+def test_google_user_is_provisioned_without_password_credentials(
     db_session: Session,
 ) -> None:
-    authenticate_google(
+    result = authenticate_google(
         db_session,
         FakeVerifier(IDENTITY),
         "credential",
         "en-US",
     )
 
-    result = user_crud.authenticate(
-        session=db_session,
-        email=IDENTITY.email,
-        password="irrelevant",
-    )
+    stored_user = db_session.exec(
+        select(User).where(User.email == IDENTITY.email)
+    ).one()
+    identity = db_session.exec(
+        select(ExternalIdentity).where(ExternalIdentity.user_id == stored_user.id)
+    ).one()
 
-    assert result is None
+    assert result.user.id == stored_user.id
+    assert stored_user.hashed_password is None
+    assert identity.provider == "google"
+    assert identity.provider_subject == IDENTITY.subject

@@ -9,7 +9,6 @@ from app.core.errors import DomainError
 from app.models.company_model import Company
 from app.models.job_model import IngestionJob
 from app.quota.identity import RequestPrincipal
-from app.quota.repository import InMemoryQuotaRepository
 from app.quota.service import (
     get_quota,
     reserve_job_analysis,
@@ -39,6 +38,7 @@ from app.supply_chain.schemas import (
     SourcePlan,
 )
 from app.supply_chain.validator import validate_for_publication
+from tests.quota.in_memory_repository import InMemoryQuotaRepository
 
 NOW = datetime(2026, 7, 14, 12, tzinfo=UTC)
 PRINCIPAL = RequestPrincipal.guest("pipeline-guest", "pipeline-ip")

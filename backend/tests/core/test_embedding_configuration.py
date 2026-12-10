@@ -8,8 +8,6 @@ BASE = {
     "DATABASE_URL": "postgresql://app:app@localhost:5432/equitylens",
     "OPENAI_API_KEY": "openai-key",
     "OPENAI_ORGANIZATION": "openai-organization",
-    "FIRST_SUPERUSER": "admin@example.com",
-    "FIRST_SUPERUSER_PASSWORD": "test-password",
     "GOOGLE_CLIENT_ID": "test-google-client-id",
     "FRONTEND_URL": "http://localhost:3000",
     "SEC_USER_AGENT": "EquityLens test admin@example.com",
@@ -24,7 +22,6 @@ BASE = {
     "DEPLOYMENT_TARGET": "docker",
     "OBJECT_STORAGE_PROVIDER": "s3",
     "JOB_BACKEND": "rq",
-    "DOCUMENT_PARSER": "local",
 }
 
 

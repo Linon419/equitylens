@@ -18,9 +18,11 @@ REMOVED_PATHS = [
     "app/api/routes/qa.py",
     "app/api/routes/qa copy.py",
     "app/api/routes/login.py",
+    "app/crud/user_crud.py",
     "app/config",
     "app/ingestion",
     "app/utils",
+    "app/schemas/auth_schema.py",
     "app/schemas/chat_schema.py",
     "app/schemas/ingestion_schema.py",
     "app/init_db.py",
@@ -29,6 +31,9 @@ REMOVED_PATHS = [
 
 FORBIDDEN_IMPORTS = [
     "app.schemas.ingestion_schema",
+    "app.schemas.auth_schema",
+    "app.crud.user_crud",
+    "passlib",
     "app.utils.general_helpers",
     "app.init_db",
     "langchain_community",

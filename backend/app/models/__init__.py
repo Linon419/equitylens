@@ -25,7 +25,7 @@ from app.models.supply_chain_model import (
     SupplyChainGraphNode,
     SupplyChainGraphSnapshot,
 )
-from app.models.user_model import Item, User
+from app.models.user_model import User
 
 __all__ = [
     "AgentDailyUsage",
@@ -45,7 +45,6 @@ __all__ = [
     "GraphEdgeCitation",
     "GraphOfficialSource",
     "IngestionJob",
-    "Item",
     "MarketSnapshot",
     "MessageCitation",
     "ConversationMessage",

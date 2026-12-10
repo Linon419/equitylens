@@ -6,7 +6,6 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlmodel import Session, select
 
 from app.models.job_model import AgentDailyUsage
-from app.quota._in_memory_repository import InMemoryQuotaRepository
 from app.quota.errors import QuotaRowLimitReached
 from app.quota.ledger import (
     JobQuotaLease,
@@ -16,7 +15,6 @@ from app.quota.ledger import (
 )
 
 __all__ = [
-    "InMemoryQuotaRepository",
     "JobQuotaLease",
     "JobQuotaReservation",
     "PostgresQuotaRepository",

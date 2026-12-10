@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { companyPageCopy } from "./copy";
 import { MarketContext } from "./market-context";
-import { marketFixture } from "./test-fixtures";
+import { marketFixture } from "@/test/company-fixtures";
 
 describe("MarketContext", () => {
   afterEach(cleanup);

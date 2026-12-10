@@ -944,9 +944,3 @@ ChatServiceDep = Annotated[
     CompanyResearchChatService,
     Depends(get_chat_service),
 ]
-
-
-def get_current_active_superuser(current_user: CurrentUser) -> User:
-    if not current_user.is_superuser:
-        raise AuthError("AUTH_REQUIRED", 403)
-    return current_user

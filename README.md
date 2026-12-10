@@ -413,12 +413,11 @@ EquityLens uses a hybrid production profile:
 6. Run Alembic through the VPS migration container before health checks.
 
 The backend uses `DEPLOYMENT_TARGET=vps`, which combines private Vercel Blob
-storage, Redis/RQ jobs, and the managed document parser.
+storage and Redis/RQ jobs.
 
 The Deploy Button requests only the web runtime values: `BACKEND_URL`, the
 Google browser client ID, shared request-signing secrets, and secure-cookie
-mode. Database, model-provider, SEC, Blob, quota, and superuser values stay on
-the VPS.
+mode. Database, model-provider, SEC, Blob, and quota values stay on the VPS.
 
 VPS guide: [`deploy/vps/README.md`](deploy/vps/README.md). Vercel web guide:
 [`deploy/vercel/README.md`](deploy/vercel/README.md).

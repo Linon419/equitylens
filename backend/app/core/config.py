@@ -28,11 +28,6 @@ class JobBackendName(StrEnum):
     RQ = "rq"
 
 
-class DocumentParserName(StrEnum):
-    MANAGED = "managed"
-    LOCAL = "local"
-
-
 class MarketDataProviderName(StrEnum):
     SYNTHETIC = "synthetic"
     YAHOO = "yahoo"
@@ -112,13 +107,10 @@ class Settings(BaseSettings):
     # DeepSeek reasoning strength when LLM_THINKING=enabled: none/low/high/max
     # (none disables thinking). Higher effort = deeper reasoning, slower answers.
     LLM_THINKING_EFFORT: ThinkingEffort = ThinkingEffort.HIGH
-    FIRST_SUPERUSER: str
-    FIRST_SUPERUSER_PASSWORD: str
 
     DEPLOYMENT_TARGET: DeploymentTarget = DeploymentTarget.DOCKER
     OBJECT_STORAGE_PROVIDER: ObjectStorageProviderName = ObjectStorageProviderName.S3
     JOB_BACKEND: JobBackendName = JobBackendName.RQ
-    DOCUMENT_PARSER: DocumentParserName = DocumentParserName.LOCAL
 
     REDIS_URL: str | None = None
     S3_ENDPOINT_URL: str | None = None
@@ -126,7 +118,6 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY_ID: str | None = None
     S3_SECRET_ACCESS_KEY: str | None = None
     BLOB_READ_WRITE_TOKEN: str | None = None
-    MANAGED_PARSER_API_KEY: str | None = None
     WORKFLOW_SERVICE_URL: str | None = None
     VERCEL_URL: str | None = None
     VERCEL_PROJECT_PRODUCTION_URL: str | None = None
@@ -380,23 +371,19 @@ class Settings(BaseSettings):
             DeploymentTarget.DOCKER: (
                 ObjectStorageProviderName.S3,
                 JobBackendName.RQ,
-                DocumentParserName.LOCAL,
             ),
             DeploymentTarget.VERCEL: (
                 ObjectStorageProviderName.VERCEL_BLOB,
                 JobBackendName.VERCEL_WORKFLOW,
-                DocumentParserName.MANAGED,
             ),
             DeploymentTarget.VPS: (
                 ObjectStorageProviderName.VERCEL_BLOB,
                 JobBackendName.RQ,
-                DocumentParserName.MANAGED,
             ),
         }
         actual = (
             self.OBJECT_STORAGE_PROVIDER,
             self.JOB_BACKEND,
-            self.DOCUMENT_PARSER,
         )
         if actual != expected[self.DEPLOYMENT_TARGET]:
             label = {

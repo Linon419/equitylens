@@ -1,22 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.providers.contracts import JobState
 from app.providers.market import QuoteSnapshot
 from app.providers.sec import CompanyReference, FilingReference
-
-
-def test_phase_2_job_states_are_stable() -> None:
-    assert [state.value for state in JobState] == [
-        "queued",
-        "downloading",
-        "parsing",
-        "analyzing",
-        "verifying",
-        "localizing",
-        "completed",
-        "failed",
-    ]
 
 
 def test_market_and_sec_contract_values_are_typed() -> None:

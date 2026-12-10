@@ -48,8 +48,8 @@ match the VPS because the BFF signs anonymous research assertions that FastAPI
 verifies. `NEXT_PUBLIC_GOOGLE_CLIENT_ID` must match the VPS
 `GOOGLE_CLIENT_ID`.
 
-Database, LLM, SEC, private Vercel Blob, quota, and superuser secrets belong on
-the VPS. `BLOB_READ_WRITE_TOKEN` stays out of the Vercel web project.
+Database, LLM, SEC, private Vercel Blob, and quota secrets belong on the VPS.
+`BLOB_READ_WRITE_TOKEN` stays out of the Vercel web project.
 
 ## 3. Configure Google OAuth
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EvidenceFlow } from "./evidence-flow";
-import { intelligenceFixture } from "./test-fixtures";
+import { intelligenceFixture } from "@/test/company-fixtures";
 
 afterEach(cleanup);
 

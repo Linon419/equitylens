@@ -55,7 +55,7 @@ import {
   supplyChainGraphFixture,
   supplyChainGraphInsufficientFixture,
   supplyChainGraphPendingFixture,
-} from "./test-fixtures";
+} from "@/test/company-fixtures";
 
 describe("SupplyChainGraph", () => {
   afterEach(() => {

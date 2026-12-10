@@ -8,7 +8,6 @@ from app.models.company_model import Company
 from app.models.job_model import IngestionJob
 from app.models.supply_chain_model import SupplyChainGraphSnapshot
 from app.quota.identity import RequestPrincipal
-from app.quota.repository import InMemoryQuotaRepository
 from app.supply_chain._pipeline_stages import fallback_localization
 from app.supply_chain.repository import (
     CreateWorkingSnapshotCommand,
@@ -22,6 +21,7 @@ from app.supply_chain.schemas import (
     OfficialSourceDocument,
 )
 from app.supply_chain.service import SupplyChainGraphService
+from tests.quota.in_memory_repository import InMemoryQuotaRepository
 
 NOW = datetime(2026, 7, 14, 12, tzinfo=UTC)
 GUEST = RequestPrincipal.guest("guest-hash", "ip-hash")

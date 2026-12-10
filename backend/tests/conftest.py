@@ -10,8 +10,6 @@ TEST_ENV = {
     "DB_USER": "app",
     "OPENAI_API_KEY": "test-openai-key",
     "OPENAI_ORGANIZATION": "test-organization",
-    "FIRST_SUPERUSER": "admin@example.com",
-    "FIRST_SUPERUSER_PASSWORD": "test-password",
     "GOOGLE_CLIENT_ID": "test-google-client-id",
     "FRONTEND_URL": "http://localhost:3000",
     "SEC_USER_AGENT": "EquityLens test admin@example.com",

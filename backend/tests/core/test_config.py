@@ -8,8 +8,6 @@ BASE = {
     "DATABASE_URL": "postgresql://app:app@localhost:5432/equitylens",
     "OPENAI_API_KEY": "test",
     "OPENAI_ORGANIZATION": "test",
-    "FIRST_SUPERUSER": "admin@example.com",
-    "FIRST_SUPERUSER_PASSWORD": "test-password",
     "GOOGLE_CLIENT_ID": "test-google-client-id",
     "FRONTEND_URL": "http://localhost:3000",
     "SEC_USER_AGENT": "EquityLens test admin@example.com",
@@ -62,7 +60,6 @@ def test_docker_profile_accepts_docker_providers() -> None:
         DEPLOYMENT_TARGET="docker",
         OBJECT_STORAGE_PROVIDER="s3",
         JOB_BACKEND="rq",
-        DOCUMENT_PARSER="local",
     )
 
     assert settings.DEPLOYMENT_TARGET == "docker"
@@ -104,13 +101,11 @@ def test_vps_profile_accepts_managed_storage_and_rq() -> None:
         DEPLOYMENT_TARGET="vps",
         OBJECT_STORAGE_PROVIDER="vercel_blob",
         JOB_BACKEND="rq",
-        DOCUMENT_PARSER="managed",
     )
 
     assert settings.DEPLOYMENT_TARGET == "vps"
     assert settings.OBJECT_STORAGE_PROVIDER == "vercel_blob"
     assert settings.JOB_BACKEND == "rq"
-    assert settings.DOCUMENT_PARSER == "managed"
 
 
 def test_cors_origins_accepts_single_origin_environment_value(
@@ -389,7 +384,6 @@ def test_vercel_profile_accepts_vercel_providers() -> None:
         DEPLOYMENT_TARGET="vercel",
         OBJECT_STORAGE_PROVIDER="vercel_blob",
         JOB_BACKEND="vercel_workflow",
-        DOCUMENT_PARSER="managed",
     )
 
     assert settings.DEPLOYMENT_TARGET == "vercel"
@@ -412,7 +406,6 @@ def test_profile_rejects_mixed_provider_configuration() -> None:
             DEPLOYMENT_TARGET="docker",
             OBJECT_STORAGE_PROVIDER="vercel_blob",
             JOB_BACKEND="rq",
-            DOCUMENT_PARSER="local",
         )
 
 
@@ -434,7 +427,6 @@ def test_vercel_profile_allows_build_before_system_url_is_injected() -> None:
         DEPLOYMENT_TARGET="vercel",
         OBJECT_STORAGE_PROVIDER="vercel_blob",
         JOB_BACKEND="vercel_workflow",
-        DOCUMENT_PARSER="managed",
     )
 
     assert settings.COMPANY_WORKFLOW_TRIGGER_URL is None
@@ -456,7 +448,6 @@ def test_vercel_profile_keeps_explicit_workflow_url_compatibility() -> None:
         DEPLOYMENT_TARGET="vercel",
         OBJECT_STORAGE_PROVIDER="vercel_blob",
         JOB_BACKEND="vercel_workflow",
-        DOCUMENT_PARSER="managed",
     )
 
     assert settings.COMPANY_WORKFLOW_TRIGGER_URL == settings.WORKFLOW_TRIGGER_URL

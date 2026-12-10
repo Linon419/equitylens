@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { supplyChainGraphFixture } from "@/features/company/test-fixtures";
+import { supplyChainGraphFixture } from "@/test/company-fixtures";
 
 import { parseResearchResponse } from "./types";
 

@@ -144,7 +144,6 @@ limits.
 DEPLOYMENT_TARGET=docker
 OBJECT_STORAGE_PROVIDER=s3
 JOB_BACKEND=rq
-DOCUMENT_PARSER=local
 REDIS_URL=redis://redis:6379/0
 S3_ENDPOINT_URL=http://minio:9000
 S3_BUCKET=filings
@@ -193,7 +192,6 @@ POSTGRES_DB=equitylens
 POSTGRES_USER=equitylens
 POSTGRES_PASSWORD=replace-with-64-character-database-password
 DATABASE_URL=postgresql://equitylens:replace-with-64-character-database-password@postgres:5432/equitylens
-DOCUMENT_PARSER=managed
 BLOB_READ_WRITE_TOKEN=replace-with-private-store-token
 ```
 

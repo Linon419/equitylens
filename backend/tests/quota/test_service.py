@@ -5,7 +5,6 @@ import pytest
 
 from app.quota.errors import QuotaExceeded
 from app.quota.identity import RequestPrincipal
-from app.quota.repository import InMemoryQuotaRepository
 from app.quota.service import (
     consume_job_analysis,
     get_quota,
@@ -14,6 +13,7 @@ from app.quota.service import (
     reserve_analysis,
     reserve_job_analysis,
 )
+from tests.quota.in_memory_repository import InMemoryQuotaRepository
 
 USAGE_DATE = date(2026, 7, 13)
 NOW = datetime(2026, 7, 13, 12, tzinfo=UTC)

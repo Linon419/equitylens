@@ -14,7 +14,7 @@ import {
   intelligenceFixture,
   marketFixture,
   supplyChainGraphCachedFixture,
-} from "./test-fixtures";
+} from "@/test/company-fixtures";
 
 describe("CompanyPage", () => {
   afterEach(() => {

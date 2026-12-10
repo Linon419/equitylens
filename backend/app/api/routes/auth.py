@@ -4,8 +4,7 @@ from fastapi import APIRouter, Response, status
 
 from app.api.deps import CurrentUser, GoogleVerifierDep, SessionDep
 from app.auth.account_service import authenticate_google
-from app.auth.session_service import refresh_session, revoke_session
-from app.schemas.auth_schema import (
+from app.auth.schemas import (
     AuthResponse,
     GoogleAuthRequest,
     LogoutRequest,
@@ -14,6 +13,7 @@ from app.schemas.auth_schema import (
     TokenResponse,
     UserPublic,
 )
+from app.auth.session_service import refresh_session, revoke_session
 
 router = APIRouter(prefix="/auth")
 
