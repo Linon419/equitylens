@@ -47,23 +47,28 @@ from app.core.ai_clients import (
     create_embedding_model,
     create_fast_chat_model,
     create_responses_client,
+    deepseek_thinking_extra_body,
 )
 from app.core.blob_storage import (
+    create_vercel_blob_client,
     get_cached_s3_client,
-    get_cached_vercel_blob_client,
 )
 from app.core.config import MarketDataProviderName, settings
 
 
-def get_chat_embedding_provider() -> OpenAIEmbeddingProvider:
-    return OpenAIEmbeddingProvider(
-        create_embedding_model(
-            model=settings.CHAT_EMBEDDING_MODEL,
-            dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
-        ),
-        model_id=settings.CHAT_EMBEDDING_MODEL,
+async def get_chat_embedding_provider() -> AsyncIterator[OpenAIEmbeddingProvider]:
+    model = create_embedding_model(
+        model=settings.CHAT_EMBEDDING_MODEL,
         dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
     )
+    try:
+        yield OpenAIEmbeddingProvider(
+            model,
+            model_id=settings.CHAT_EMBEDDING_MODEL,
+            dimensions=settings.CHAT_EMBEDDING_DIMENSIONS,
+        )
+    finally:
+        await model.aclose()
 
 
 ChatEmbeddingProviderDep = Annotated[
@@ -159,7 +164,7 @@ ChatRetrieverDep = Annotated[
 ]
 
 
-def get_chat_artifact_store() -> ChatArtifactStore:
+async def get_chat_artifact_store() -> AsyncIterator[ChatArtifactStore]:
     prefix = settings.CHAT_WEB_ARTIFACT_PREFIX
     if settings.OBJECT_STORAGE_PROVIDER.value == "s3":
         required = (
@@ -172,7 +177,7 @@ def get_chat_artifact_store() -> ChatArtifactStore:
             raise RuntimeError("S3 chat artifact storage is not configured")
         endpoint, bucket, access_key, secret_key = required
         assert endpoint and bucket and access_key and secret_key
-        return S3ChatArtifactStore(
+        yield S3ChatArtifactStore(
             get_cached_s3_client(
                 endpoint,
                 access_key,
@@ -182,12 +187,18 @@ def get_chat_artifact_store() -> ChatArtifactStore:
             bucket=bucket,
             prefix=prefix,
         )
+        return
     token = settings.BLOB_READ_WRITE_TOKEN
     if settings.OBJECT_STORAGE_PROVIDER.value == "vercel_blob" and token:
-        return VercelBlobChatArtifactStore(
-            get_cached_vercel_blob_client(token),
-            prefix=prefix,
-        )
+        blob_client = create_vercel_blob_client(token)
+        try:
+            yield VercelBlobChatArtifactStore(
+                blob_client,
+                prefix=prefix,
+            )
+        finally:
+            await blob_client.aclose()
+        return
     raise RuntimeError("Chat artifact storage provider is unsupported")
 
 
@@ -207,16 +218,18 @@ async def get_chat_web_search_service(
         min_host_interval=0.25,
     )
     provider_client: httpx.AsyncClient | AsyncOpenAI | None = None
+    tavily_model = None
     try:
         if settings.CHAT_WEB_SEARCH_PROVIDER.value == "tavily":
             provider_client = httpx.AsyncClient(timeout=30)
+            tavily_model = create_fast_chat_model(
+                model=settings.CHAT_MODEL,
+                temperature=0,
+                timeout=60,
+                max_retries=0,
+            )
             provider = TavilyWebSearchProvider(
-                create_fast_chat_model(
-                    model=settings.CHAT_MODEL,
-                    temperature=0,
-                    timeout=60,
-                    max_retries=0,
-                ),
+                tavily_model,
                 provider_client,
                 api_key=settings.TAVILY_API_KEY,
                 model_id=settings.CHAT_MODEL,
@@ -253,6 +266,8 @@ async def get_chat_web_search_service(
         )
     finally:
         await fetcher.aclose()
+        if tavily_model is not None:
+            await tavily_model.aclose()
         if isinstance(provider_client, httpx.AsyncClient):
             await provider_client.aclose()
         elif provider_client is not None:
@@ -363,13 +378,7 @@ def _pydantic_chat_model(
 
 
 def _pydantic_thinking_body() -> object | None:
-    if not settings.CHAT_MODEL.startswith("deepseek-v4-"):
-        return None
-    if (settings.LLM_BASE_URL_VALUE or "").rstrip("/") != "https://api.deepseek.com":
-        return None
-    if settings.LLM_THINKING.value == "disabled":
-        return {"thinking": {"type": "disabled"}}
-    return {"reasoning": {"effort": settings.LLM_THINKING_EFFORT.value}}
+    return deepseek_thinking_extra_body(settings.CHAT_MODEL)
 
 
 def get_chat_service(

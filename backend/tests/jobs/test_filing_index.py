@@ -200,6 +200,56 @@ async def test_sync_requeues_retryable_failed_job(
 
 
 @pytest.mark.asyncio
+async def test_sync_preserves_terminal_non_retryable_failed_job(
+    job_session,
+    job_company,
+    job_backend,
+) -> None:
+    filing, _section = add_filing(job_session, job_company.id)
+    key = filing_index_deduplication_key(
+        job_company.id,
+        ACCESSION,
+        "filing-chunk.v1",
+        "text-embedding-3-small",
+    )
+    job = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="first-requester",
+        deduplication_key=key,
+        state="failed",
+        current_step="embedding",
+        error_code="FILING_INDEX_INVALID_EMBEDDING",
+        retry_eligible=False,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    job_session.add(job)
+    job_session.commit()
+
+    response = await synchronize_filing_index(
+        job_session,
+        company=job_company,
+        principal=RequestPrincipal.guest("second-requester", "index-ip"),
+        filing=filing,
+        services=FilingIndexSynchronizationServices(
+            job_backend=job_backend,
+            schema_version="filing-chunk.v1",
+            embedding_model="text-embedding-3-small",
+            now=NOW,
+        ),
+    )
+
+    job_session.refresh(job)
+    assert response.status == "active_job"
+    assert response.job is not None and response.job.id == job.id
+    assert job.state == "failed"
+    assert job.error_code == "FILING_INDEX_INVALID_EMBEDDING"
+    assert job_backend.calls == []
+
+
+@pytest.mark.asyncio
 async def test_filing_index_pipeline_completes_all_states(
     job_session,
     job_company,

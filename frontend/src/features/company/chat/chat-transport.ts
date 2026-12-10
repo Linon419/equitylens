@@ -48,7 +48,14 @@ export async function replayingFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const response = await fetch(input, init);
-  if (response.status >= 500) {
+  const canReplay =
+    init?.body === undefined ||
+    typeof init.body === "string" ||
+    init.body instanceof URLSearchParams ||
+    init.body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(init.body);
+  if (response.status >= 500 && canReplay && !init?.signal?.aborted) {
+    await response.body?.cancel().catch(() => undefined);
     return fetch(input, init);
   }
   return response;

@@ -26,10 +26,12 @@ REVERSE_PROXY_MODE=${REVERSE_PROXY_MODE:-caddy}
 case "$REVERSE_PROXY_MODE" in
   caddy)
     PROFILE_ARGS="--profile caddy"
+    LOG_SERVICES="api worker caddy"
     READINESS_URL="https://$API_DOMAIN/api/v1/health/ready"
     ;;
   external)
     PROFILE_ARGS=""
+    LOG_SERVICES="api worker"
     READINESS_URL="http://127.0.0.1:$API_PORT/api/v1/health/ready"
     ;;
   *)
@@ -52,7 +54,7 @@ while [ "$attempt" -le 30 ]; do
   attempt=$((attempt + 1))
 done
 
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" logs --tail=100 api worker caddy
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" $PROFILE_ARGS ps
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" $PROFILE_ARGS logs --tail=100 $LOG_SERVICES
 echo "API readiness check timed out." >&2
 exit 1

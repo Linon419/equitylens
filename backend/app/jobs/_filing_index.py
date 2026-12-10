@@ -83,6 +83,11 @@ async def synchronize_filing_index(
                 status="accepted",
                 job=JobPublic.from_job(existing, company.symbol),
             )
+        if existing.state == "failed":
+            return FilingIndexSyncResponse(
+                status="active_job",
+                job=JobPublic.from_job(existing, company.symbol),
+            )
         await _dispatch(session, existing, services.job_backend, now)
         return FilingIndexSyncResponse(
             status="active_job",

@@ -62,7 +62,8 @@ export function toUIMessage(message: ChatMessage): ResearchUIMessage {
       responseKind: message.response_kind,
       coverage: message.evidence_coverage,
       errorCode: message.error_code,
-      retryable: message.state === "failed",
+      retryable:
+        message.state === "failed" ? (message.retryable ?? true) : false,
       createdAt: message.created_at,
       citations: message.citations,
     },

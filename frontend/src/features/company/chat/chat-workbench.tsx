@@ -86,7 +86,11 @@ export function ChatWorkbench({
         : null;
     const focusTimer = window.setTimeout(() => closeButton.current?.focus(), 0);
     const trapFocus = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
+        if (event.defaultPrevented || document.querySelector(".citation-panel")) {
+          return;
+        }
         event.preventDefault();
         closeButton.current?.click();
         return;
@@ -126,7 +130,11 @@ export function ChatWorkbench({
     if (!question || composerDisabled) return;
     setDraft("");
     resizeComposer(composer.current, true);
-    void chat.send(question);
+    void chat.send(question).then((started) => {
+      if (!started) {
+        setDraft((current) => current || question);
+      }
+    });
   }
 
   return (
@@ -219,13 +227,17 @@ export function ChatWorkbench({
             {chat.messages.length === 0 && !chat.loading ? (
               <EmptyPrompt copy={copy} onSelect={setDraft} />
             ) : null}
-            {threadMessages.map((message) => (
+            {threadMessages.map((message, index) => (
               <MessageBubble
                 copy={copy}
                 key={message.id}
                 locale={locale}
                 message={message}
-                onRetry={() => void chat.retry(message.id)}
+                onRetry={
+                  index === threadMessages.length - 1
+                    ? () => void chat.retry(message.id)
+                    : undefined
+                }
               />
             ))}
             {chat.streaming ? (

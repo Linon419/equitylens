@@ -121,3 +121,20 @@ async def test_rq_backend_requeues_a_terminally_failed_job() -> None:
 
     assert retried.job_id == first.job_id
     assert len(queue.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_rq_backend_routes_reverse_verification_with_snapshot_id() -> None:
+    queue = FakeQueue()
+    backend = RQJobBackend(queue)
+
+    submission = await backend.enqueue(
+        job_type="reverse_verification",
+        payload={"snapshot_id": "snap-123"},
+    )
+
+    function, payload, job_id, _ = queue.calls[0]
+    assert function == "app.jobs.tasks.run_reverse_verification"
+    assert payload == {"snapshot_id": "snap-123"}
+    assert job_id == "reverse-verification-snap-123"
+    assert submission.job_id == job_id

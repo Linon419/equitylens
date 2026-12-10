@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        `cd ../backend && FRONTEND_URL=${webUrl} uv run uvicorn tests.e2e_app:app --host 127.0.0.1 --port ${backendPort}`,
+        `cd ../backend && FRONTEND_URL=${webUrl} uv run --frozen --no-sync uvicorn tests.e2e_app:app --host 127.0.0.1 --port ${backendPort}`,
       url: `${backendUrl}/api/v1/health/live`,
       reuseExistingServer: false,
       timeout: 120_000,

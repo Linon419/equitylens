@@ -445,3 +445,171 @@ async def test_native_embedding_client_sends_raw_text_and_orders_vectors() -> No
         "extra_body": {"input_type": "passage", "truncate": "END"},
     }
     assert fake_sdk.embedding_calls[1]["input"] == ["gamma"]
+
+
+@pytest.mark.asyncio
+async def test_native_embedding_client_batches_large_document_lists() -> None:
+    fake_sdk = _FakeAsyncOpenAI(
+        [
+            SimpleNamespace(
+                data=[
+                    SimpleNamespace(index=1, embedding=[2.0]),
+                    SimpleNamespace(index=0, embedding=[1.0]),
+                ]
+            ),
+            SimpleNamespace(
+                data=[SimpleNamespace(index=0, embedding=[3.0])]
+            ),
+        ]
+    )
+    client = OpenAIEmbeddingClient(
+        model="nvidia/nemotron-3-embed-1b",
+        dimensions=1,
+        batch_size=2,
+        client=fake_sdk,  # type: ignore[arg-type]
+    )
+
+    vectors = await client.aembed_documents(
+        ["doc-1", "doc-2", "doc-3"],
+        extra_body={"input_type": "passage"},
+    )
+
+    assert vectors == [[1.0], [2.0], [3.0]]
+    assert [call["input"] for call in fake_sdk.embedding_calls] == [
+        ["doc-1", "doc-2"],
+        ["doc-3"],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_native_chat_client_translates_openai_reasoning_model_params() -> None:
+    fake_sdk = _FakeAsyncOpenAI(
+        [
+            _fake_completion(content='{"summary": "ok", "score": 5}'),
+            _fake_completion(content='{"summary": "ds", "score": 6}'),
+        ]
+    )
+    openai_client = OpenAIChatClient(
+        model="gpt-5-mini",
+        temperature=0,
+        max_tokens=400,
+        client=fake_sdk,  # type: ignore[arg-type]
+    )
+    await openai_client.with_structured_output(_SampleOutput).ainvoke(
+        [HumanMessage("hi")]
+    )
+    assert "temperature" not in fake_sdk.chat_calls[0]
+    assert "max_tokens" not in fake_sdk.chat_calls[0]
+    assert fake_sdk.chat_calls[0]["max_completion_tokens"] == 400
+
+    deepseek_client = OpenAIChatClient(
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+        temperature=0,
+        max_tokens=400,
+        client=fake_sdk,  # type: ignore[arg-type]
+    )
+    await deepseek_client.with_structured_output(_SampleOutput).ainvoke(
+        [HumanMessage("hi")]
+    )
+    assert fake_sdk.chat_calls[1]["temperature"] == 0
+    assert fake_sdk.chat_calls[1]["max_tokens"] == 400
+    assert "max_completion_tokens" not in fake_sdk.chat_calls[1]
+
+
+@pytest.mark.asyncio
+async def test_native_chat_client_handles_special_tokens_and_refusals() -> None:
+    from app.chat.rag.indexing import TiktokenCodec
+
+    class _DefaultFieldOutput(BaseModel):
+        default: str
+        note: str = "fallback"
+
+    special_marker = "<" + "|endoftext|" + ">"
+    fake_sdk = _FakeAsyncOpenAI(
+        [
+            SimpleNamespace(id="empty", choices=[], usage=None),
+            SimpleNamespace(
+                id="refused",
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        message=SimpleNamespace(
+                            content="",
+                            tool_calls=None,
+                            reasoning_content=None,
+                            refusal="policy refusal",
+                        ),
+                    )
+                ],
+                usage=None,
+            ),
+            _fake_completion(content='{"default": "kept", "note": "ok"}'),
+        ]
+    )
+    client = OpenAIChatClient(
+        model="gpt-5-mini",
+        client=fake_sdk,  # type: ignore[arg-type]
+    )
+
+    assert client.get_num_tokens(f"prefix {special_marker} suffix") > 0
+    assert len(TiktokenCodec("gpt-5-mini").encode(f"prefix {special_marker}")) > 0
+
+    with pytest.raises(ValueError, match="Unsupported structured output method"):
+        client.with_structured_output(_SampleOutput, method="unknown")
+
+    with pytest.raises(ValueError, match="no choices"):
+        await client.with_structured_output(_SampleOutput).ainvoke([HumanMessage("hi")])
+
+    refused = await client.with_structured_output(
+        _SampleOutput, include_raw=True
+    ).ainvoke([HumanMessage("hi")])
+    assert refused["raw"].response_metadata["refusal"] == "policy refusal"
+    assert isinstance(refused["parsing_error"], ValueError)
+    assert "policy refusal" in str(refused["parsing_error"])
+
+    parsed = await client.with_structured_output(
+        _DefaultFieldOutput, strict=True
+    ).ainvoke([AIMessage(content=""), HumanMessage("hi")])
+    assert parsed == _DefaultFieldOutput(default="kept", note="ok")
+    sent_messages = fake_sdk.chat_calls[2]["messages"]
+    assert sent_messages[0] == {"role": "assistant", "content": ""}
+    schema_props = fake_sdk.chat_calls[2]["response_format"]["json_schema"][
+        "schema"
+    ]["properties"]
+    assert "default" in schema_props
+    assert "default" not in schema_props["note"]
+
+
+@pytest.mark.asyncio
+async def test_native_clients_close_only_owned_sdk_instances(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    class _ClosableSDK:
+        def __init__(self, label: str = "owned", **kwargs: Any) -> None:
+            del kwargs
+            self.label = label
+
+        async def close(self) -> None:
+            closed.append(self.label)
+
+    monkeypatch.setattr(ai_clients, "AsyncOpenAI", _ClosableSDK)
+
+    owned_chat = OpenAIChatClient(model="gpt-5-mini", api_key="k")
+    owned_chat._ensure_client()
+    await owned_chat.aclose()
+
+    injected = _ClosableSDK("injected")
+    borrowed_chat = OpenAIChatClient(
+        model="gpt-5-mini",
+        client=injected,  # type: ignore[arg-type]
+    )
+    await borrowed_chat.aclose()
+
+    owned_embed = OpenAIEmbeddingClient(model="text-embedding-3-small", api_key="k")
+    owned_embed._ensure_client()
+    await owned_embed.aclose()
+
+    assert closed == ["owned", "owned"]

@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   ChatConversation,
@@ -56,6 +56,7 @@ export function useCompanyChat({
   const [quota, setQuota] = useState<ChatQuotaStatus | null>(null);
   const [chatError, setChatError] = useState<ChatErrorState | null>(null);
   const [loading, setLoading] = useState(open);
+  const sendingRef = useRef(false);
 
   // useChat reads the latest transport at request time, so rebuilding it per
   // render keeps the closures over the current conversation, locale, and
@@ -81,7 +82,7 @@ export function useCompanyChat({
         setQuota(part.data.quota);
       }
     },
-    onFinish: ({ message }) => {
+    onFinish: ({ message, isAbort: aborted, isError }) => {
       const { accepted, complete, failure } = turnOutcome(message);
       setMessages((current) => reconcileTurn(current, message));
       if (failure) {
@@ -96,6 +97,10 @@ export function useCompanyChat({
         setChatError(null);
         return;
       }
+      if (aborted || isError) {
+        // User stopped the stream or onError already captured the HTTP/transport error.
+        return;
+      }
       // Stream ended without a terminal part: the backend owns the truth, so
       // reload the page (mirrors the pre-AI SDK interrupted-stream behavior).
       setChatError({
@@ -103,11 +108,14 @@ export function useCompanyChat({
         retryable: false,
         assistantMessageId: null,
       });
-      if (accepted && selectedId) {
-        void getMessagePage(selectedId).then((page) => {
-          setNextCursor(page.next_cursor);
-          setMessages(sortChatMessages(page.items).map(toUIMessage));
-        });
+      const reloadId = accepted?.conversation_id ?? selectedId;
+      if (accepted && reloadId) {
+        void getMessagePage(reloadId)
+          .then((page) => {
+            setNextCursor(page.next_cursor);
+            setMessages(sortChatMessages(page.items).map(toUIMessage));
+          })
+          .catch(() => undefined);
       }
     },
     onError: (error) => {
@@ -143,7 +151,7 @@ export function useCompanyChat({
           `/api/research/companies/${symbol}/conversations`,
           signal,
         );
-        const stored = localStorage.getItem(activeConversationStorageKey(symbol));
+        const stored = safeReadStorage(activeConversationStorageKey(symbol));
         setConversations(available);
         if (available.length === 0) {
           setSelectedId(null);
@@ -153,7 +161,7 @@ export function useCompanyChat({
         }
         const selected = available.find((item) => item.id === stored) ?? available[0];
         setSelectedId(selected.id);
-        localStorage.setItem(activeConversationStorageKey(symbol), selected.id);
+        safeWriteStorage(activeConversationStorageKey(symbol), selected.id);
         const page = await getMessagePage(selected.id, null, signal);
         setNextCursor(page.next_cursor);
         setMessages(sortChatMessages(page.items).map(toUIMessage));
@@ -193,7 +201,7 @@ export function useCompanyChat({
       setChatError(null);
       try {
         setSelectedId(id);
-        localStorage.setItem(activeConversationStorageKey(symbol), id);
+        safeWriteStorage(activeConversationStorageKey(symbol), id);
         const page = await getMessagePage(id);
         setNextCursor(page.next_cursor);
         setMessages(sortChatMessages(page.items).map(toUIMessage));
@@ -219,7 +227,7 @@ export function useCompanyChat({
       setConversations((current) => [created, ...current]);
       setSelectedId(created.id);
       setNextCursor(null);
-      localStorage.setItem(activeConversationStorageKey(symbol), created.id);
+      safeWriteStorage(activeConversationStorageKey(symbol), created.id);
       setMessages([]);
     } finally {
       setLoading(false);
@@ -295,36 +303,51 @@ export function useCompanyChat({
   const streaming = status === "submitted" || status === "streaming";
 
   const send = useCallback(
-    async (content: string) => {
-      if (streaming) return;
-      setChatError(null);
-      clearError();
-      let conversationId = selectedId;
-      if (!conversationId) {
-        setLoading(true);
-        try {
-          const created = await createRemoteConversation(symbol, locale);
-          setConversations((current) => [created, ...current]);
-          conversationId = created.id;
-          setSelectedId(created.id);
-          setNextCursor(null);
-          localStorage.setItem(activeConversationStorageKey(symbol), created.id);
-        } finally {
-          setLoading(false);
+    async (content: string): Promise<boolean> => {
+      if (streaming || sendingRef.current) return false;
+      sendingRef.current = true;
+      try {
+        setChatError(null);
+        clearError();
+        let conversationId = selectedId;
+        if (!conversationId) {
+          setLoading(true);
+          try {
+            const created = await createRemoteConversation(symbol, locale);
+            setConversations((current) => [created, ...current]);
+            conversationId = created.id;
+            setSelectedId(created.id);
+            setNextCursor(null);
+            safeWriteStorage(activeConversationStorageKey(symbol), created.id);
+          } catch (error) {
+            if (!isAbort(error)) {
+              setChatError({
+                code: extractChatErrorCode(error),
+                retryable: false,
+                assistantMessageId: null,
+              });
+            }
+            return false;
+          } finally {
+            setLoading(false);
+          }
         }
+        // The request is prepared against the transport from this render, which
+        // still sees the selected context chips; clear them afterwards.
+        const sent = sendMessage(
+          {
+            role: "user",
+            parts: [{ type: "text", text: content }],
+            metadata: { state: "completed", createdAt: new Date().toISOString() },
+          },
+          { body: { conversation_id: conversationId } },
+        );
+        setContexts([]);
+        await sent;
+        return true;
+      } finally {
+        sendingRef.current = false;
       }
-      // The request is prepared against the transport from this render, which
-      // still sees the selected context chips; clear them afterwards.
-      const sent = sendMessage(
-        {
-          role: "user",
-          parts: [{ type: "text", text: content }],
-          metadata: { state: "completed", createdAt: new Date().toISOString() },
-        },
-        { body: { conversation_id: conversationId } },
-      );
-      setContexts([]);
-      await sent;
     },
     [clearError, locale, selectedId, sendMessage, streaming, symbol],
   );
@@ -378,4 +401,20 @@ export function useCompanyChat({
     stop,
     streaming,
   };
+}
+
+function safeReadStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore restricted storage environments (e.g. Safari private browsing).
+  }
 }

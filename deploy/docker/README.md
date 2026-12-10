@@ -102,7 +102,7 @@ to graph research; company intelligence uses the same pool. Active-job and
 cached-result reuse costs zero additional units, and retryable system failures
 refund the reservation idempotently.
 
-Chat has an independent message quota: guests receive two messages per UTC day
+Chat has an independent message quota: guests receive ten messages per UTC day
 and authenticated users receive ten. Starting the latest 10-K filing-index job
 uses zero Agent and chat quota units.
 

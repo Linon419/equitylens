@@ -4,12 +4,19 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 import tiktoken
 from openai import AsyncOpenAI
+from openai.lib._pydantic import to_strict_json_schema
 from pydantic import BaseModel
 
 from app.core.config import ThinkingEffort, ThinkingMode, settings
+
+DEFAULT_EMBEDDING_BATCH_SIZE = 64
+_SUPPORTED_STRUCTURED_METHODS = frozenset(
+    {"json_schema", "json_mode", "function_calling"}
+)
 
 
 @dataclass
@@ -68,9 +75,14 @@ def _serialize_message(message: MessageInput) -> dict[str, Any]:
             "tool_call_id": message.tool_call_id,
         }
     if isinstance(message, AIMessage):
+        content: str | None = (
+            message.content
+            if message.content
+            else (None if message.tool_calls else "")
+        )
         payload: dict[str, Any] = {
             "role": "assistant",
-            "content": message.content or None,
+            "content": content,
         }
         if message.tool_calls:
             payload["tool_calls"] = [
@@ -96,16 +108,45 @@ def _serialize_message(message: MessageInput) -> dict[str, Any]:
     raise TypeError(f"Unsupported chat message type: {type(message).__name__}")
 
 
+def _strip_schema_defaults(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_strip_schema_defaults(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    cleaned: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "default":
+            continue
+        if key in {"properties", "$defs", "definitions"} and isinstance(
+            value, dict
+        ):
+            cleaned[key] = {
+                prop_name: _strip_schema_defaults(prop_schema)
+                for prop_name, prop_schema in value.items()
+            }
+        else:
+            cleaned[key] = _strip_schema_defaults(value)
+    return cleaned
+
+
 def _strict_schema_node(node: Any) -> Any:
     if isinstance(node, list):
         return [_strict_schema_node(item) for item in node]
     if not isinstance(node, dict):
         return node
-    cleaned = {
-        key: _strict_schema_node(value)
-        for key, value in node.items()
-        if key != "default"
-    }
+    cleaned: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "default":
+            continue
+        if key in {"properties", "$defs", "definitions"} and isinstance(
+            value, dict
+        ):
+            cleaned[key] = {
+                prop_name: _strict_schema_node(prop_schema)
+                for prop_name, prop_schema in value.items()
+            }
+        else:
+            cleaned[key] = _strict_schema_node(value)
     if cleaned.get("type") == "object" or "properties" in cleaned:
         properties = cleaned.get("properties")
         if isinstance(properties, dict):
@@ -123,10 +164,13 @@ def _schema_name_and_payload(
         name = str(schema.get("title") or "structured_output")
         payload = _strict_schema_node(schema) if strict else dict(schema)
         return name, payload
+    if strict:
+        raw = to_strict_json_schema(schema)
+        name = str(raw.get("title") or schema.__name__)
+        return name, _strip_schema_defaults(raw)
     raw = schema.model_json_schema()
     name = str(raw.get("title") or schema.__name__)
-    payload = _strict_schema_node(raw) if strict else raw
-    return name, payload
+    return name, raw
 
 
 def _strip_code_fence(text: str) -> str:
@@ -138,8 +182,25 @@ def _strip_code_fence(text: str) -> str:
     return stripped
 
 
+def _uses_openai_reasoning_params(model: str, base_url: str | None) -> bool:
+    if base_url:
+        host = (urlparse(base_url).hostname or "").lower()
+        if host and host != "api.openai.com":
+            return False
+    normalized = model.strip().lower()
+    if "/" in normalized:
+        return False
+    for prefix in ("gpt-5", "o1", "o3", "o4"):
+        if normalized == prefix or normalized.startswith((f"{prefix}-", f"{prefix}.")):
+            return True
+    return False
+
+
 def _extract_ai_message(completion: Any) -> AIMessage:
-    choice = completion.choices[0]
+    choices = getattr(completion, "choices", None) or []
+    if not choices:
+        raise ValueError("Chat completion contained no choices")
+    choice = choices[0]
     message = choice.message
     content = message.content if isinstance(message.content, str) else ""
     tool_calls: list[dict[str, Any]] = []
@@ -171,10 +232,13 @@ def _extract_ai_message(completion: Any) -> AIMessage:
             usage_metadata["input_tokens"] = prompt_tokens
         if completion_tokens is not None:
             usage_metadata["output_tokens"] = completion_tokens
-    response_metadata = {
+    response_metadata: dict[str, Any] = {
         "id": getattr(completion, "id", None),
         "finish_reason": getattr(choice, "finish_reason", None),
     }
+    refusal = getattr(message, "refusal", None)
+    if isinstance(refusal, str) and refusal:
+        response_metadata["refusal"] = refusal
     reasoning_content = getattr(message, "reasoning_content", None)
     return AIMessage(
         content=content,
@@ -230,6 +294,8 @@ class _StructuredChatRunnable:
         strict: bool | None,
         include_raw: bool,
     ) -> None:
+        if method not in _SUPPORTED_STRUCTURED_METHODS:
+            raise ValueError(f"Unsupported structured output method: {method!r}")
         self._owner = owner
         self._schema = schema
         self._method = method
@@ -299,8 +365,11 @@ class _StructuredChatRunnable:
         return parsed
 
     def _extract_payload(self, message: AIMessage) -> Any:
+        refusal = message.response_metadata.get("refusal")
         if self._method == "function_calling":
             if not message.tool_calls:
+                if refusal:
+                    raise ValueError(f"Structured response refused: {refusal}")
                 raise ValueError(
                     "Structured function_calling response contained no tool calls"
                 )
@@ -310,6 +379,8 @@ class _StructuredChatRunnable:
             return args
         cleaned = _strip_code_fence(message.content)
         if not cleaned:
+            if refusal:
+                raise ValueError(f"Structured response refused: {refusal}")
             raise ValueError("Structured response content is empty")
         return json.loads(cleaned)
 
@@ -342,6 +413,7 @@ class OpenAIChatClient:
         self.max_retries = max_retries
         self.extra_body = dict(extra_body) if extra_body is not None else None
         self._client = client
+        self._owns_client = client is None
 
     def _ensure_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -355,14 +427,21 @@ class OpenAIChatClient:
             if self.max_retries is not None:
                 kwargs["max_retries"] = self.max_retries
             self._client = AsyncOpenAI(**kwargs)
+            self._owns_client = True
         return self._client
+
+    async def aclose(self) -> None:
+        if self._owns_client and self._client is not None:
+            client = self._client
+            self._client = None
+            await client.close()
 
     def get_num_tokens(self, value: str) -> int:
         try:
             encoding = tiktoken.encoding_for_model(self.model_name)
         except KeyError:
             encoding = tiktoken.get_encoding("cl100k_base")
-        return len(encoding.encode(value))
+        return len(encoding.encode(value, disallowed_special=()))
 
     def bind_tools(
         self,
@@ -403,10 +482,16 @@ class OpenAIChatClient:
             "model": self.model,
             "messages": [_serialize_message(item) for item in messages],
         }
-        if self.temperature is not None:
+        reasoning_params = _uses_openai_reasoning_params(
+            self.model, self.base_url
+        )
+        if self.temperature is not None and not reasoning_params:
             payload["temperature"] = self.temperature
         if self.max_tokens is not None:
-            payload["max_tokens"] = self.max_tokens
+            token_field = (
+                "max_completion_tokens" if reasoning_params else "max_tokens"
+            )
+            payload[token_field] = self.max_tokens
         if self.extra_body is not None:
             payload["extra_body"] = dict(self.extra_body)
         payload.update(extra_kwargs)
@@ -424,14 +509,19 @@ class OpenAIEmbeddingClient:
         base_url: str | None = None,
         organization: str | None = None,
         dimensions: int | None = None,
+        batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE,
         client: AsyncOpenAI | None = None,
     ) -> None:
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
         self.model = model
         self.api_key = api_key
         self.base_url = base_url
         self.organization = organization
         self.dimensions = dimensions
+        self.batch_size = batch_size
         self._client = client
+        self._owns_client = client is None
 
     def _ensure_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -440,7 +530,14 @@ class OpenAIEmbeddingClient:
                 base_url=self.base_url,
                 organization=self.organization,
             )
+            self._owns_client = True
         return self._client
+
+    async def aclose(self) -> None:
+        if self._owns_client and self._client is not None:
+            client = self._client
+            self._client = None
+            await client.close()
 
     async def aembed_documents(
         self,
@@ -450,17 +547,22 @@ class OpenAIEmbeddingClient:
     ) -> list[list[float]]:
         if not texts:
             return []
-        kwargs: dict[str, Any] = {
-            "model": self.model,
-            "input": texts,
-        }
-        if self.dimensions is not None:
-            kwargs["dimensions"] = self.dimensions
-        if extra_body is not None:
-            kwargs["extra_body"] = extra_body
-        response = await self._ensure_client().embeddings.create(**kwargs)
-        ordered = sorted(response.data, key=lambda item: item.index)
-        return [list(item.embedding) for item in ordered]
+        vectors: list[list[float]] = []
+        client = self._ensure_client()
+        for start in range(0, len(texts), self.batch_size):
+            batch = texts[start : start + self.batch_size]
+            kwargs: dict[str, Any] = {
+                "model": self.model,
+                "input": batch,
+            }
+            if self.dimensions is not None:
+                kwargs["dimensions"] = self.dimensions
+            if extra_body is not None:
+                kwargs["extra_body"] = extra_body
+            response = await client.embeddings.create(**kwargs)
+            ordered = sorted(response.data, key=lambda item: item.index)
+            vectors.extend(list(item.embedding) for item in ordered)
+        return vectors
 
     async def aembed_query(
         self,
@@ -472,47 +574,62 @@ class OpenAIEmbeddingClient:
         return vectors[0]
 
 
-def create_chat_model(**kwargs: Any) -> OpenAIChatClient:
-    return OpenAIChatClient(
-        api_key=settings.LLM_API_KEY_VALUE,
-        base_url=settings.LLM_BASE_URL_VALUE,
-        organization=settings.LLM_ORGANIZATION,
-        **kwargs,
-    )
-
-
-def create_fast_chat_model(**kwargs: Any) -> OpenAIChatClient:
-    model = kwargs.get("model")
-    base_url = (settings.LLM_BASE_URL_VALUE or "").rstrip("/")
-    if (
+def deepseek_thinking_extra_body(
+    model: str | None,
+    *,
+    config: Any | None = None,
+) -> dict[str, Any] | None:
+    cfg = config or settings
+    base_url = (cfg.LLM_BASE_URL_VALUE or "").rstrip("/")
+    if not (
         isinstance(model, str)
         and model.startswith("deepseek-v4-")
         and base_url == "https://api.deepseek.com"
     ):
-        if (
-            settings.LLM_THINKING == ThinkingMode.DISABLED
-            or settings.LLM_THINKING_EFFORT == ThinkingEffort.NONE
-        ):
-            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-        else:
-            kwargs["extra_body"] = {
-                "reasoning": {"effort": settings.LLM_THINKING_EFFORT.value}
-            }
-    return create_chat_model(**kwargs)
+        return None
+    if (
+        cfg.LLM_THINKING == ThinkingMode.DISABLED
+        or cfg.LLM_THINKING_EFFORT == ThinkingEffort.NONE
+    ):
+        return {"thinking": {"type": "disabled"}}
+    return {"reasoning": {"effort": cfg.LLM_THINKING_EFFORT.value}}
 
 
-def create_embedding_model(**kwargs: Any) -> OpenAIEmbeddingClient:
-    return OpenAIEmbeddingClient(
-        api_key=settings.CHAT_EMBEDDING_API_KEY_VALUE,
-        base_url=settings.CHAT_EMBEDDING_BASE_URL_VALUE,
-        organization=settings.CHAT_EMBEDDING_ORGANIZATION_VALUE,
+def create_chat_model(*, config: Any | None = None, **kwargs: Any) -> OpenAIChatClient:
+    cfg = config or settings
+    return OpenAIChatClient(
+        api_key=cfg.LLM_API_KEY_VALUE,
+        base_url=cfg.LLM_BASE_URL_VALUE,
+        organization=cfg.LLM_ORGANIZATION,
         **kwargs,
     )
 
 
-def create_responses_client() -> AsyncOpenAI:
+def create_fast_chat_model(
+    *, config: Any | None = None, **kwargs: Any
+) -> OpenAIChatClient:
+    extra_body = deepseek_thinking_extra_body(kwargs.get("model"), config=config)
+    if extra_body is not None:
+        kwargs["extra_body"] = extra_body
+    return create_chat_model(config=config, **kwargs)
+
+
+def create_embedding_model(
+    *, config: Any | None = None, **kwargs: Any
+) -> OpenAIEmbeddingClient:
+    cfg = config or settings
+    return OpenAIEmbeddingClient(
+        api_key=cfg.CHAT_EMBEDDING_API_KEY_VALUE,
+        base_url=cfg.CHAT_EMBEDDING_BASE_URL_VALUE,
+        organization=cfg.CHAT_EMBEDDING_ORGANIZATION_VALUE,
+        **kwargs,
+    )
+
+
+def create_responses_client(*, config: Any | None = None) -> AsyncOpenAI:
+    cfg = config or settings
     return AsyncOpenAI(
-        api_key=settings.OPENAI_API_KEY,
-        base_url=settings.OPENAI_BASE_URL,
-        organization=settings.OPENAI_ORGANIZATION,
+        api_key=cfg.OPENAI_API_KEY,
+        base_url=cfg.OPENAI_BASE_URL,
+        organization=cfg.OPENAI_ORGANIZATION,
     )

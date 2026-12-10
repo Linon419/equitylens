@@ -20,7 +20,7 @@ export function MessageBubble({
   copy: CompanyChatCopy;
   locale: ChatLocale;
   message: ResearchUIMessage;
-  onRetry: () => void;
+  onRetry?: () => void;
 }) {
   const metadata = message.metadata ?? {};
   if (message.role === "user") {
@@ -35,14 +35,17 @@ export function MessageBubble({
     );
   }
   if (metadata.state === "failed") {
+    const canRetry = Boolean(onRetry) && metadata.retryable !== false;
     return (
       <article className="chat-message chat-message--assistant chat-message--failed">
         <MessageIdentity label={copy.agent} />
         <div className="chat-message__body">
           <p>{errorCopy(metadata.errorCode ?? null, copy)}</p>
-          <button type="button" onClick={onRetry}>
-            {copy.retry}
-          </button>
+          {canRetry ? (
+            <button type="button" onClick={onRetry}>
+              {copy.retry}
+            </button>
+          ) : null}
         </div>
         <MessageTime copy={copy} locale={locale} value={metadata.createdAt} />
       </article>

@@ -35,6 +35,7 @@ export interface ChatMessage {
   response_kind: ChatResponseKind | null;
   evidence_coverage: EvidenceCoverage | null;
   error_code: string | null;
+  retryable?: boolean;
   attempt_count: number;
   created_at: string;
   completed_at: string | null;

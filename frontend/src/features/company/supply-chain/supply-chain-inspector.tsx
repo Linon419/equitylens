@@ -180,7 +180,12 @@ function EdgeEvidence({
         />
       ) : null}
       {edge.evidence_status === "potential" && onVerifyEdge ? (
-        <ReverseVerifyControl copy={copy} edgeId={edge.id} onVerify={onVerifyEdge} />
+        <ReverseVerifyControl
+          copy={copy}
+          edgeId={edge.id}
+          key={edge.id}
+          onVerify={onVerifyEdge}
+        />
       ) : null}
       <h4>{copy.sources}</h4>
       <div className="supply-chain-inspector__sources">

@@ -15,10 +15,10 @@ FROM api-build AS worker-build
 RUN uv sync --frozen --no-dev --group worker
 
 FROM python:3.12-slim AS api
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/.cache
 WORKDIR /app
 RUN addgroup --system --gid 10001 appgroup \
-  && adduser --system --uid 10001 --gid 10001 --home /nonexistent --no-create-home appuser
+  && adduser --system --uid 10001 --gid 10001 --home /tmp --no-create-home appuser
 COPY --from=api-build --chown=10001:10001 /app /app
 USER appuser
 EXPOSE 8000
@@ -27,12 +27,12 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
 CMD ["uvicorn", "app.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM python:3.12-slim AS worker
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HOME=/tmp XDG_CACHE_HOME=/tmp/.cache
 WORKDIR /app
 RUN addgroup --system --gid 10001 appgroup \
-  && adduser --system --uid 10001 --gid 10001 --home /nonexistent --no-create-home appuser
+  && adduser --system --uid 10001 --gid 10001 --home /tmp --no-create-home appuser
 COPY --from=worker-build --chown=10001:10001 /app /app
 USER appuser
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
   CMD python -c "import os, redis; redis.Redis.from_url(os.environ.get('REDIS_URL', 'redis://redis:6379/0')).ping()"
-CMD ["rq", "worker", "--with-scheduler", "--url", "redis://redis:6379/0", "company-intelligence"]
+CMD ["sh", "-c", "exec rq worker --with-scheduler --url \"${REDIS_URL:-redis://redis:6379/0}\" company-intelligence"]

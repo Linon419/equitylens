@@ -89,11 +89,12 @@ def test_dockerfiles_use_pinned_runtimes_and_reproducible_installs() -> None:
     assert "COPY backend/alembic.ini ./" in backend
     assert "COPY vendor/finance-skills ./vendor/finance-skills" in backend
     assert "USER appuser" in backend
+    assert "XDG_CACHE_HOME=/tmp/.cache" in backend
     assert 'CMD ["uvicorn", "app.app:app"' in backend
     assert (
-        'CMD ["rq", "worker", "--with-scheduler", "--url", '
-        '"redis://redis:6379/0", '
-        '"company-intelligence"]' in backend
+        'CMD ["sh", "-c", "exec rq worker --with-scheduler --url '
+        '\\"${REDIS_URL:-redis://redis:6379/0}\\" company-intelligence"]'
+        in backend
     )
     assert "FROM node:22-alpine" in frontend
     assert "COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./" in frontend
@@ -177,7 +178,7 @@ def test_docker_worker_and_proxy_guidance_support_research_chat() -> None:
     tasks = (ROOT / "backend" / "app" / "jobs" / "tasks.py").read_text()
     guide = (ROOT / "deploy" / "docker" / "README.md").read_text()
 
-    assert '"filing_index": "app.jobs.tasks.run_filing_index"' in rq_backend
+    assert '"filing_index": ("app.jobs.tasks.run_filing_index", "job_id")' in rq_backend
     assert "def run_filing_index(" in tasks
     assert "proxy_buffering off;" in guide
     assert "X-Accel-Buffering" in guide

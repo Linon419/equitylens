@@ -483,6 +483,133 @@ describe("ChatWorkbench", () => {
     expect(screen.queryByRole("dialog", { name: companyPageCopy.en.chat.title })).toBeNull();
     await waitFor(() => expect(origin).toHaveFocus());
   });
+
+  it("preserves HTTP 429 quota error codes instead of reporting stream interruption", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      chatFetch({
+        onMessage: () =>
+          Response.json({ code: "CHAT_QUOTA_EXCEEDED" }, { status: 429 }),
+      }),
+    );
+
+    render(
+      <ChatWorkbench
+        authenticated={false}
+        copy={companyPageCopy.en.chat}
+        locale="en-US"
+        onClose={vi.fn()}
+        open
+        symbol="AAPL"
+      />,
+    );
+
+    await screen.findByText("AAPL research");
+    await user.type(screen.getByRole("textbox"), "Check margins");
+    await user.click(screen.getByRole("button", { name: companyPageCopy.en.chat.send }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      companyPageCopy.en.chat.errors.quota,
+    );
+  });
+
+  it("hides Retry on non-retryable failed turns and restores draft when conversation creation fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      if (path.includes("chat-readiness")) return Response.json(readiness());
+      if (path.endsWith("/chat-quota")) return Response.json(quota(0, 2));
+      if (path.endsWith("/conversations") && method === "GET") {
+        return Response.json([]);
+      }
+      if (path.endsWith("/conversations") && method === "POST") {
+        return Response.json({ code: "CHAT_QUOTA_EXCEEDED" }, { status: 429 });
+      }
+      return Response.json({ items: [], next_cursor: null });
+    });
+
+    render(
+      <ChatWorkbench
+        authenticated={false}
+        copy={companyPageCopy.en.chat}
+        locale="en-US"
+        onClose={vi.fn()}
+        open
+        symbol="AAPL"
+      />,
+    );
+
+    const textbox = await screen.findByRole("textbox");
+    await user.type(textbox, "Preserve this draft");
+    await user.click(screen.getByRole("button", { name: companyPageCopy.en.chat.send }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await waitFor(() => expect(textbox).toHaveValue("Preserve this draft"));
+  });
+
+  it("ignores Escape while IME composition is active", async () => {
+    const onClose = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockImplementation(chatFetch());
+
+    render(
+      <ChatWorkbench
+        authenticated={false}
+        copy={companyPageCopy.zh.chat}
+        locale="zh-CN"
+        onClose={onClose}
+        open
+        symbol="AAPL"
+      />,
+    );
+
+    await screen.findByRole("dialog", { name: companyPageCopy.zh.chat.title });
+    const composingEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(composingEscape, "isComposing", { value: true });
+    document.dispatchEvent(composingEscape);
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("hides Retry on non-retryable failed messages", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      chatFetch({
+        messagePages: {
+          initial: {
+            items: [
+              {
+                ...historicalMessage("11111111-1111-4111-8111-111111111199", ""),
+                role: "assistant",
+                state: "failed",
+                error_code: "CHAT_UNAVAILABLE",
+                retryable: false,
+              } as unknown as ReturnType<typeof historicalMessage>,
+            ],
+            next_cursor: null,
+          },
+          next: { items: [], next_cursor: null },
+        },
+      }),
+    );
+
+    render(
+      <ChatWorkbench
+        authenticated={false}
+        copy={companyPageCopy.en.chat}
+        locale="en-US"
+        onClose={vi.fn()}
+        open
+        symbol="AAPL"
+      />,
+    );
+
+    expect(await screen.findByText(companyPageCopy.en.chat.errors.generic)).toBeVisible();
+    expect(screen.queryByRole("button", { name: companyPageCopy.en.chat.retry })).toBeNull();
+  });
 });
 
 function WorkbenchHarness() {

@@ -6,7 +6,7 @@ from uuid import UUID
 
 import httpx
 from loguru import logger
-from rq import Retry
+from rq import Retry, get_current_job
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -18,6 +18,7 @@ from app.jobs._graph_precompute import (
     precompute_supply_chain_graph,
 )
 from app.jobs.assembly import (
+    aclose_managed_resources,
     build_company_intelligence_pipeline,
     build_filing_index_pipeline,
     build_graph_artifact_store,
@@ -58,11 +59,15 @@ def run_supply_chain_graph(job_id: str) -> Retry | None:
         asyncio.run(_run_graph_pipeline(UUID(job_id)))
     except (SourceCollectionError, SupplyChainAgentError) as error:
         if error.retryable:
-            _prepare_graph_retry(UUID(job_id))
-            return _bounded_retry()
+            retry = _bounded_retry()
+            if _has_remaining_rq_retries(retry):
+                _prepare_graph_retry(UUID(job_id))
+                return retry
     except GraphPublicationError:
-        _prepare_graph_retry(UUID(job_id))
-        return _bounded_retry()
+        retry = _bounded_retry()
+        if _has_remaining_rq_retries(retry):
+            _prepare_graph_retry(UUID(job_id))
+            return retry
     return None
 
 
@@ -150,14 +155,16 @@ async def _trigger_system_graph_precompute(job_id: UUID) -> None:
         job = session.get(IngestionJob, job_id)
         if job is None or job.state != "completed":
             return
+        connection = None
         try:
             from redis import Redis
             from rq import Queue
 
+            connection = Redis.from_url(settings.REDIS_URL)
             backend = RQJobBackend(
                 Queue(
                     "company-intelligence",
-                    connection=Redis.from_url(settings.REDIS_URL),
+                    connection=connection,
                 )
             )
             await precompute_supply_chain_graph(
@@ -173,6 +180,10 @@ async def _trigger_system_graph_precompute(job_id: UUID) -> None:
             )
         except Exception:
             logger.exception("Graph precompute failed for filing job {}", job_id)
+        finally:
+            if connection is not None:
+                connection.close()
+                connection.connection_pool.disconnect()
 
 
 @asynccontextmanager
@@ -187,11 +198,15 @@ async def pipeline_context(
                 settings.SEC_USER_AGENT,
                 max_filing_bytes=settings.MAX_FILING_BYTES,
             )
-            yield build_company_intelligence_pipeline(
+            pipeline = build_company_intelligence_pipeline(
                 session,
                 sec_provider=sec,
                 config=settings,
             )
+            try:
+                yield pipeline
+            finally:
+                await aclose_managed_resources(pipeline)
 
 
 @asynccontextmanager
@@ -206,11 +221,15 @@ async def filing_index_pipeline_context(
                 settings.SEC_USER_AGENT,
                 max_filing_bytes=settings.MAX_FILING_BYTES,
             )
-            yield build_filing_index_pipeline(
+            pipeline = build_filing_index_pipeline(
                 session,
                 sec_provider=sec,
                 config=settings,
             )
+            try:
+                yield pipeline
+            finally:
+                await aclose_managed_resources(pipeline)
 
 
 @asynccontextmanager
@@ -221,49 +240,55 @@ async def graph_pipeline_context(
         quota = build_quota_repository(session)
         _prepare_retry(session, job_id, quota_repository=quota)
         artifact_store = build_graph_artifact_store(config=settings)
-        preloaded_documents = []
-        job = session.get(IngestionJob, job_id)
-        company = session.get(Company, job.company_id) if job is not None else None
-        if company is not None:
-            try:
-                cached_filing = await build_cached_filing_source(
-                    session,
-                    artifact_store,
-                    company=company,
-                    max_chars=(
-                        settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET * 4
-                    ),
-                )
-            except GraphArtifactError:
-                logger.warning(
-                    "Parsed filing cache unavailable for graph job {}",
-                    job_id,
-                )
-            else:
-                if cached_filing is not None:
-                    preloaded_documents.append(cached_filing)
-        async with httpx.AsyncClient(
-            timeout=30, follow_redirects=False
-        ) as sec_client:
-            sec = SecClient(
-                sec_client,
-                settings.SEC_USER_AGENT,
-                max_filing_bytes=settings.MAX_FILING_BYTES,
+        agent = None
+        try:
+            preloaded_documents = []
+            job = session.get(IngestionJob, job_id)
+            company = (
+                session.get(Company, job.company_id) if job is not None else None
             )
-            async with official_source_collector_context(
-                sec,
-                artifact_store=artifact_store,
-                preloaded_documents=preloaded_documents,
-                config=settings,
-            ) as collector:
-                agent = build_supply_chain_agent(config=settings)
-                yield build_supply_chain_graph_pipeline(
-                    session,
-                    collector=collector,
-                    agent=agent,
-                    quota_repository=quota,
-                    config=settings,
+            if company is not None:
+                try:
+                    cached_filing = await build_cached_filing_source(
+                        session,
+                        artifact_store,
+                        company=company,
+                        max_chars=(
+                            settings.SUPPLY_CHAIN_GRAPH_EVIDENCE_TOKEN_BUDGET * 4
+                        ),
+                    )
+                except GraphArtifactError:
+                    logger.warning(
+                        "Parsed filing cache unavailable for graph job {}",
+                        job_id,
+                    )
+                else:
+                    if cached_filing is not None:
+                        preloaded_documents.append(cached_filing)
+            async with httpx.AsyncClient(
+                timeout=30, follow_redirects=False
+            ) as sec_client:
+                sec = SecClient(
+                    sec_client,
+                    settings.SEC_USER_AGENT,
+                    max_filing_bytes=settings.MAX_FILING_BYTES,
                 )
+                async with official_source_collector_context(
+                    sec,
+                    artifact_store=artifact_store,
+                    preloaded_documents=preloaded_documents,
+                    config=settings,
+                ) as collector:
+                    agent = build_supply_chain_agent(config=settings)
+                    yield build_supply_chain_graph_pipeline(
+                        session,
+                        collector=collector,
+                        agent=agent,
+                        quota_repository=quota,
+                        config=settings,
+                    )
+        finally:
+            await aclose_managed_resources(agent, artifact_store)
 
 
 def _prepare_retry(
@@ -318,6 +343,13 @@ def _prepare_graph_retry(job_id: UUID) -> None:
             job_id,
             quota_repository=build_quota_repository(session),
         )
+
+
+def _has_remaining_rq_retries(retry: Retry) -> bool:
+    current_job = get_current_job()
+    if current_job is None:
+        return True
+    return (current_job.number_of_retries or 0) < retry.max
 
 
 def _bounded_retry() -> Retry:

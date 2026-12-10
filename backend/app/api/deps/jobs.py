@@ -14,11 +14,16 @@ async def get_job_backend() -> AsyncIterator[JobBackend]:
 
     if settings.REDIS_URL is None:
         raise RuntimeError("REDIS_URL is required for the RQ backend")
+    connection = Redis.from_url(settings.REDIS_URL)
     queue = Queue(
         "company-intelligence",
-        connection=Redis.from_url(settings.REDIS_URL),
+        connection=connection,
     )
-    yield RQJobBackend(queue)
+    try:
+        yield RQJobBackend(queue)
+    finally:
+        connection.close()
+        connection.connection_pool.disconnect()
 
 
 JobBackendDep = Annotated[JobBackend, Depends(get_job_backend)]

@@ -5,7 +5,7 @@ from threading import Barrier
 from uuid import UUID
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -102,6 +102,8 @@ def test_concurrent_reservations_stop_at_limit() -> None:
 def test_concurrent_job_refunds_decrement_aggregate_once() -> None:
     assert POSTGRES_URL is not None
     engine = create_engine(POSTGRES_URL)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     SQLModel.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, class_=Session)
     guest = RequestPrincipal.guest("refund-guest", "refund-ip")

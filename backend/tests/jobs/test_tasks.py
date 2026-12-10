@@ -225,6 +225,31 @@ def test_graph_task_stops_retrying_fatal_agent_failure(monkeypatch) -> None:
     )
 
 
+def test_graph_task_does_not_prepare_retry_when_rq_retries_exhausted(
+    monkeypatch,
+) -> None:
+    from types import SimpleNamespace
+
+    pipeline = FakeGraphPipeline(
+        SupplyChainAgentError("AGENT_PROVIDER_UNAVAILABLE", retryable=True)
+    )
+    install_graph_pipeline(monkeypatch, pipeline)
+    scheduled: list[str] = []
+    monkeypatch.setattr(
+        "app.jobs.tasks._prepare_graph_retry",
+        lambda job_id: scheduled.append(str(job_id)),
+    )
+    monkeypatch.setattr(
+        "app.jobs.tasks.get_current_job",
+        lambda: SimpleNamespace(number_of_retries=3),
+    )
+
+    result = run_supply_chain_graph("11111111-1111-4111-8111-111111111111")
+
+    assert result is None
+    assert scheduled == []
+
+
 def test_graph_worker_retry_rereserves_quota_and_resumes_prior_stage(
     job_session,
     job_company,

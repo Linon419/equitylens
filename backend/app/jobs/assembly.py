@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from sqlmodel import Session, select
@@ -61,10 +62,12 @@ def build_embedding_provider(
     *, config: Settings | None = None
 ) -> OpenAIEmbeddingProvider:
     cfg = config or settings
+    config_kwargs = {"config": config} if config is not None else {}
     return OpenAIEmbeddingProvider(
         create_embedding_model(
             model=cfg.CHAT_EMBEDDING_MODEL,
             dimensions=cfg.CHAT_EMBEDDING_DIMENSIONS,
+            **config_kwargs,
         ),
         model_id=cfg.CHAT_EMBEDDING_MODEL,
         dimensions=cfg.CHAT_EMBEDDING_DIMENSIONS,
@@ -148,6 +151,7 @@ def build_supply_chain_agent(
 ) -> OpenAISupplyChainAgent:
     cfg = config or settings
     model_id = cfg.SUPPLY_CHAIN_GRAPH_MODEL
+    config_kwargs = {"config": config} if config is not None else {}
     return OpenAISupplyChainAgent(
         model=create_fast_chat_model(
             model=model_id,
@@ -155,6 +159,7 @@ def build_supply_chain_agent(
             timeout=cfg.SUPPLY_CHAIN_GRAPH_STAGE_TIMEOUT_SECONDS,
             max_tokens=cfg.SUPPLY_CHAIN_GRAPH_MAX_OUTPUT_TOKENS,
             max_retries=0,
+            **config_kwargs,
         ),
         model_id=model_id,
         schema_version=cfg.SUPPLY_CHAIN_GRAPH_SCHEMA_VERSION,
@@ -227,7 +232,8 @@ def build_company_intelligence_pipeline(
     config: Settings | None = None,
 ) -> CompanyIntelligencePipeline:
     cfg = config or settings
-    model = create_chat_model(model=cfg.RESEARCH_MODEL)
+    config_kwargs = {"config": config} if config is not None else {}
+    model = create_chat_model(model=cfg.RESEARCH_MODEL, **config_kwargs)
     generator = OpenAIIntelligenceGenerator(
         model,
         cfg.RESEARCH_MODEL,
@@ -288,3 +294,22 @@ def build_supply_chain_graph_pipeline(
             evidence_threshold=cfg.SUPPLY_CHAIN_GRAPH_EVIDENCE_THRESHOLD,
         )
     )
+
+
+async def aclose_managed_resources(*resources: Any) -> None:
+    """Close owned async clients reachable through assembled pipelines/stores."""
+    seen: set[int] = set()
+    stack = list(resources)
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        aclose = getattr(current, "aclose", None)
+        if callable(aclose):
+            await aclose()
+            continue
+        for attr in ("_model", "_client", "_generator", "_indexer", "_embeddings"):
+            child = getattr(current, attr, None)
+            if child is not None:
+                stack.append(child)

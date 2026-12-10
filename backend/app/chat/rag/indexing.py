@@ -23,7 +23,7 @@ class TiktokenCodec:
             self._encoding = tiktoken.get_encoding("cl100k_base")
 
     def encode(self, value: str) -> list[int]:
-        return self._encoding.encode(value)
+        return self._encoding.encode(value, disallowed_special=())
 
     def decode(self, tokens: list[int]) -> str:
         return self._encoding.decode(tokens)

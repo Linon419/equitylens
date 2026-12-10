@@ -38,8 +38,3 @@ def get_cached_s3_client(
         secret_access_key=secret_access_key,
         region_name=region_name,
     )
-
-
-@lru_cache(maxsize=8)
-def get_cached_vercel_blob_client(token: str) -> Any:
-    return create_vercel_blob_client(token)

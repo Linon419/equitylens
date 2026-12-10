@@ -84,12 +84,18 @@ export function CompanyPage({
         controller.signal,
       ).then((company) => {
         if (controller.signal.aborted) return;
-        setResources((current) => ({ ...current, loading: false, company }));
+        setResources((current) => ({
+          ...current,
+          loading: false,
+          notFound: false,
+          company,
+        }));
       }).catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setResources((current) => ({
           ...current,
           loading: false,
+          company: undefined,
           notFound: error instanceof ResearchResponseError && error.status === 404,
         }));
       });
@@ -132,10 +138,14 @@ export function CompanyPage({
     [],
   );
 
-  if (resources.loading) {
+  const company = initialCompany ?? resources.company;
+  const isLoading = initialCompany === undefined && resources.loading;
+  const isNotFound = initialCompany === undefined && resources.notFound;
+
+  if (isLoading) {
     return <CompanyLoadingShell copy={copy} locale={locale} symbol={symbol} />;
   }
-  if (resources.notFound) {
+  if (isNotFound) {
     return (
       <main className="company-page-state company-page-state--not-found">
         <span>404 / {symbol}</span>
@@ -146,7 +156,7 @@ export function CompanyPage({
       </main>
     );
   }
-  if (!resources.company) {
+  if (!company) {
     return (
       <main className="company-page-state">
         <p>{copy.primaryUnavailable}</p>
@@ -161,7 +171,7 @@ export function CompanyPage({
       <div className="company-dossier">
       <a className="company-page__back" href={`/${locale}/dashboard`}>← {copy.back}</a>
       <CompanyHeader
-        company={resources.company}
+        company={company}
         copy={copy.header}
         onOpenChat={() => setChatOverride(true)}
       />
