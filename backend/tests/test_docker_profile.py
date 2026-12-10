@@ -88,6 +88,7 @@ def test_dockerfiles_use_pinned_runtimes_and_reproducible_installs() -> None:
     assert "uv sync --frozen --no-dev" in backend
     assert "COPY backend/alembic.ini ./" in backend
     assert "COPY vendor/finance-skills ./vendor/finance-skills" in backend
+    assert "USER appuser" in backend
     assert 'CMD ["uvicorn", "app.app:app"' in backend
     assert (
         'CMD ["rq", "worker", "--with-scheduler", "--url", '
@@ -116,6 +117,27 @@ def test_vps_backend_build_uses_repository_context() -> None:
         build = compose["services"][service_name]["build"]
         assert build["context"] == "../.."
         assert build["dockerfile"] == "backend/Dockerfile"
+
+    worker_health = compose["services"]["worker"]["healthcheck"]
+    assert worker_health["test"][0] == "CMD"
+    assert "redis" in " ".join(worker_health["test"])
+
+
+def test_ci_workflow_validates_backend_pgvector_frontend_and_e2e() -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    )
+    jobs = workflow["jobs"]
+
+    assert {"backend", "frontend", "e2e"} <= set(jobs)
+    assert jobs["backend"]["services"]["postgres"]["image"].startswith(
+        "pgvector/pgvector:"
+    )
+    pyproject = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text())
+    assert all(
+        not dep.startswith("python-dotenv")
+        for dep in pyproject["project"]["dependencies"]
+    )
 
 
 def test_migration_runtime_includes_alembic() -> None:

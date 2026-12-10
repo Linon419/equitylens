@@ -184,6 +184,8 @@ cython_debug/
 .pdm.toml
 #pdm.lock (uncomment the next line to ignore)
 
-# Local Git worktrees
+# Local Git worktrees & tooling scratch
 .worktrees/
 .vercel
+.superpowers/
+*.Rhistory
