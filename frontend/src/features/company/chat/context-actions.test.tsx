@@ -6,7 +6,7 @@ import { BusinessSummary } from "../business-summary";
 import { companyPageCopy } from "../copy";
 import { FinancialTable } from "../financial-table";
 import { MarketContext } from "../market-context";
-import { SupplyChainInspector } from "../supply-chain-inspector";
+import { SupplyChainInspector } from "../supply-chain/supply-chain-inspector";
 import {
   financialsFixture,
   intelligenceFixture,

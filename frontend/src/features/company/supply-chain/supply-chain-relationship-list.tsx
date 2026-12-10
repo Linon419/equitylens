@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 
-import type { CompanyPageCopy } from "./copy";
+import type { CompanyPageCopy } from "../copy";
 import type {
   SupplyChainGraphEdge,
   SupplyChainGraphNode,

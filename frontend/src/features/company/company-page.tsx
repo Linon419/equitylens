@@ -19,34 +19,27 @@ import { companyPageCopy } from "./copy";
 import type { CompanyPageCopy } from "./copy";
 import { FinancialTable } from "./financial-table";
 import { MarketContext } from "./market-context";
-import { SupplyChainGraph } from "./supply-chain-graph";
+import { SupplyChainGraph } from "./supply-chain/supply-chain-graph";
 import { useCompanyEvidencePreparation } from "./use-company-evidence-preparation";
+import {
+  ResearchResponseError,
+  loadCachedResearch,
+  loadContextResources,
+  loadResource,
+  mergeResourceGroup,
+  type Resources,
+} from "./company-resources";
 import type { Locale } from "@/lib/i18n";
 import type { SelectedChatContext } from "@/lib/chat/types";
-import {
-  parseResearchResponse,
-  type Citation,
-  type Company,
-  type FinancialsResponse,
-  type IntelligenceResponse,
-  type MarketResponse,
-  type SupplyChainGraphResponse,
+import type {
+  Citation,
+  Company,
+  IntelligenceResponse,
 } from "@/lib/research/types";
 
 export { companyPageCopy };
 
 const DESKTOP_CHAT_QUERY = "(min-width: 1101px)";
-
-type Resources = {
-  loading: boolean;
-  notFound: boolean;
-  company?: Company;
-  market?: MarketResponse;
-  financials?: FinancialsResponse;
-  intelligence?: IntelligenceResponse;
-  supplyChainGraph?: SupplyChainGraphResponse;
-  unavailable: string[];
-};
 
 export function CompanyPage({
   copy,
@@ -399,122 +392,6 @@ function IntelligenceNotes({
 function UnavailableSection({ title, message }: { title: string; message: string }) {
   return <section className="company-section company-unavailable"><h2>{title}</h2><p>{message}</p></section>;
 }
-
-class ResearchResponseError extends Error {
-  constructor(public status: number) {
-    super(`Research response failed: ${status}`);
-  }
-}
-
-type ResourceKind = Parameters<typeof parseResearchResponse>[0];
-
-async function loadResource<T>(
-  kind: ResourceKind,
-  url: string,
-  signal: AbortSignal,
-): Promise<T> {
-  let response = await fetch(url, { cache: "no-store", signal });
-  if (response.status >= 500) {
-    await abortableDelay(retryDelay(response), signal);
-    response = await fetch(url, { cache: "no-store", signal });
-  }
-  if (!response.ok) {
-    throw new ResearchResponseError(response.status);
-  }
-  return parseResearchResponse(kind, await response.json()) as T;
-}
-
-function retryDelay(response: Response) {
-  const seconds = Number(response.headers.get("retry-after"));
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1_000, 5_000) : 500;
-}
-
-function abortableDelay(milliseconds: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(resolve, milliseconds);
-    signal.addEventListener("abort", () => {
-      window.clearTimeout(timer);
-      reject(new DOMException("Aborted", "AbortError"));
-    }, { once: true });
-  });
-}
-
-function fulfilled<T>(result: PromiseSettledResult<T>): T | undefined {
-  return result.status === "fulfilled" ? result.value : undefined;
-}
-
-async function loadCachedResearch(
-  symbol: string,
-  language: "en" | "zh",
-  signal: AbortSignal,
-): Promise<Partial<Resources>> {
-  const [intelligence] = await Promise.allSettled([
-    loadResource<IntelligenceResponse>(
-      "intelligence",
-      `/api/research/companies/${symbol}/intelligence?locale=${language}`,
-      signal,
-    ),
-  ]);
-  return {
-    intelligence: fulfilled(intelligence),
-    unavailable: [],
-  };
-}
-
-async function loadContextResources(
-  symbol: string,
-  language: "en" | "zh",
-  signal: AbortSignal,
-): Promise<Partial<Resources>> {
-  const results = await Promise.allSettled([
-    loadResource<MarketResponse>("market", `/api/research/companies/${symbol}/market`, signal),
-    loadResource<FinancialsResponse>("financials", `/api/research/companies/${symbol}/financials`, signal),
-    loadResource<SupplyChainGraphResponse>(
-      "supplyChainGraph",
-      `/api/research/companies/${symbol}/supply-chain-graph?locale=${language}&evidence=verified%2Cpotential`,
-      signal,
-    ),
-  ]);
-  const [market, financials, supplyChainGraph] = results;
-  const graphMissing = rejectedWithStatus(supplyChainGraph, 404);
-  const unavailable = results
-    .map((result, index) => {
-      const resource = ["market", "financials", "supplyChainGraph"][index];
-      const expectedEmptyState =
-        resource === "supplyChainGraph" && graphMissing;
-      return result.status === "rejected" && !expectedEmptyState ? resource : null;
-    })
-    .filter((value): value is string => value !== null);
-  return {
-    market: fulfilled(market),
-    financials: fulfilled(financials),
-    supplyChainGraph: fulfilled(supplyChainGraph),
-    unavailable,
-  };
-}
-
-function mergeResourceGroup(
-  current: Resources,
-  update: Partial<Resources>,
-  refreshedResources: readonly string[],
-): Resources {
-  const refreshed = new Set(refreshedResources);
-  return {
-    ...current,
-    ...update,
-    unavailable: [
-      ...current.unavailable.filter((resource) => !refreshed.has(resource)),
-      ...(update.unavailable ?? []),
-    ],
-  };
-}
-
-function rejectedWithStatus<T>(result: PromiseSettledResult<T>, status: number) {
-  return result.status === "rejected"
-    && result.reason instanceof ResearchResponseError
-    && result.reason.status === status;
-}
-
 
 function formatTimestamp(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale, {

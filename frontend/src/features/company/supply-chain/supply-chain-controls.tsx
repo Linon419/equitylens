@@ -1,6 +1,6 @@
 import { useReactFlow } from "@xyflow/react";
 
-import type { CompanyPageCopy } from "./copy";
+import type { CompanyPageCopy } from "../copy";
 import { isTerminalGraphJob } from "./use-supply-chain-research";
 import type {
   IngestionJob,

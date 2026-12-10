@@ -1,4 +1,4 @@
-import type { CompanyPageCopy } from "./copy";
+import type { CompanyPageCopy } from "../copy";
 
 export function SupplyChainLegend({ copy }: { copy: CompanyPageCopy["graph"] }) {
   return (

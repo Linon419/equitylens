@@ -46,7 +46,7 @@ vi.mock("@xyflow/react", () => ({
   useReactFlow: () => ({ fitView: vi.fn(), setCenter: vi.fn() }),
 }));
 
-import { companyPageCopy } from "./copy";
+import { companyPageCopy } from "../copy";
 import { SupplyChainGraph } from "./supply-chain-graph";
 import {
   jobFixture,

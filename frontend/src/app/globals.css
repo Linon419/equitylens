@@ -1866,8 +1866,7 @@ a {
   color: #205e9e;
 }
 
-.company-page__partial,
-.evidence-flow__notice {
+.company-page__partial {
   background: #e0eddd;
   border-left: 4px solid var(--ledger);
   font: 600 0.75rem var(--font-mono), monospace;
@@ -2218,7 +2217,6 @@ a {
 }
 
 .business-summary h3,
-.evidence-flow h4,
 .intelligence-notes h3 {
   font-family: var(--font-display), "Noto Sans SC", sans-serif;
   font-weight: 640;
@@ -2231,7 +2229,6 @@ a {
 }
 
 .business-summary li p,
-.evidence-flow article p,
 .intelligence-notes article p {
   color: #42515c;
   line-height: 1.65;
@@ -2255,91 +2252,6 @@ a {
   cursor: pointer;
   font: 600 0.64rem var(--font-mono), monospace;
   padding: 0.42rem 0.55rem;
-}
-
-.evidence-flow__notice {
-  margin: 1.25rem 0;
-  max-width: none;
-}
-
-.evidence-flow__notice--warning {
-  background: #f6e3d8;
-  border-color: #b84012;
-  color: #852b0b;
-}
-
-.evidence-flow__lanes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 1.5rem;
-}
-
-.evidence-flow__lane {
-  border: 1px solid var(--research-navy);
-  min-width: 0;
-  position: relative;
-}
-
-.evidence-flow__lane + .evidence-flow__lane {
-  border-left: 0;
-}
-
-.evidence-flow__lane > header {
-  align-items: center;
-  background: var(--research-navy);
-  color: var(--research-paper);
-  display: flex;
-  gap: 1rem;
-  padding: 1rem;
-}
-
-.evidence-flow__lane > header span {
-  color: var(--research-blue);
-  font: 600 0.65rem var(--font-mono), monospace;
-}
-
-.evidence-flow__lane h3 {
-  font: 620 1.3rem var(--font-display), sans-serif;
-  margin: 0;
-}
-
-.evidence-flow__claims {
-  display: grid;
-  gap: 0.8rem;
-  padding: 1rem;
-}
-
-.evidence-flow article {
-  background: #e5ebde;
-  min-height: 175px;
-  padding: 1.15rem;
-}
-
-.evidence-flow article.is-low-confidence {
-  border-left: 3px solid #d77a38;
-}
-
-.evidence-flow h4 {
-  font-size: 1.25rem;
-}
-
-.evidence-flow article small {
-  color: #9a3d15;
-  font: 650 0.65rem var(--font-mono), monospace;
-  text-transform: uppercase;
-}
-
-.evidence-flow__lane > svg {
-  color: var(--research-blue);
-  height: 1.5rem;
-  overflow: visible;
-  position: absolute;
-  right: -1.55rem;
-  stroke: currentColor;
-  stroke-width: 2;
-  top: 1.2rem;
-  width: 3rem;
-  z-index: 3;
 }
 
 .intelligence-notes {
@@ -2662,22 +2574,6 @@ a {
 
   .market-cards article:nth-child(n + 3) {
     border-top: 1px solid var(--research-navy);
-  }
-
-  .evidence-flow__lanes {
-    grid-template-columns: 1fr;
-  }
-
-  .evidence-flow__lane + .evidence-flow__lane {
-    border-left: 1px solid var(--research-navy);
-    border-top: 0;
-  }
-
-  .evidence-flow__lane > svg {
-    bottom: -1.55rem;
-    right: 50%;
-    top: auto;
-    transform: rotate(90deg);
   }
 }
 

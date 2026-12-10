@@ -13,7 +13,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import type { CompanyPageCopy } from "./copy";
+import type { CompanyPageCopy } from "../copy";
 import {
   GraphJobStatus,
   GraphPrimaryAction,

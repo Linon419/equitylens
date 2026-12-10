@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -261,6 +261,36 @@ describe("CompanyPage", () => {
     expect(urls).not.toContain("/api/research/companies/AAPL/sync");
     expect(screen.queryByText(/Cited research/)).toBeNull();
     expect(screen.queryByText(companyPageCopy.en.partialLoad)).toBeNull();
+  });
+
+  it("opens and closes the source evidence dialog with safe SEC filing links", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(fetchFixture);
+
+    render(
+      <CompanyPage
+        copy={companyPageCopy.en}
+        initialCompany={companyFixture}
+        locale="en-US"
+        symbol="AAPL"
+      />,
+    );
+
+    const citationButton = await screen.findByRole("button", { name: "Citation 2" });
+    await user.click(citationButton);
+
+    const dialog = screen.getByRole("dialog", { name: "Source evidence" });
+    expect(dialog).toBeVisible();
+    expect(dialog).toHaveTextContent("Form 10-K");
+    const filingLink = screen.getByRole("link", { name: "Open SEC filing" });
+    expect(filingLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(filingLink).toHaveAttribute("target", "_blank");
+
+    const closeButtons = within(dialog).getAllByRole("button", {
+      name: "Close evidence",
+    });
+    await user.click(closeButtons[closeButtons.length - 1]);
+    expect(screen.queryByRole("dialog", { name: "Source evidence" })).toBeNull();
   });
 });
 

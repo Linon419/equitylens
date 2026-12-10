@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 
-import { AskContextButton } from "./ask-context-button";
-import type { CompanyPageCopy } from "./copy";
+import { AskContextButton } from "../ask-context-button";
+import type { CompanyPageCopy } from "../copy";
 import type { SelectedChatContext } from "@/lib/chat/types";
 import type {
   SupplyChainGraphEdge,
