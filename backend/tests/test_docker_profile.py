@@ -53,9 +53,7 @@ def test_compose_defines_the_complete_application_stack() -> None:
     assert services["web"]["environment"]["GUEST_SIGNING_SECRET"] == (
         "${GUEST_SIGNING_SECRET}"
     )
-    assert services["web"]["environment"]["INTERNAL_JOB_SECRET"] == (
-        "${INTERNAL_JOB_SECRET}"
-    )
+    assert "INTERNAL_JOB_SECRET" not in services["web"]["environment"]
     assert services["api"]["depends_on"]["migrate"]["condition"] == (
         "service_completed_successfully"
     )
@@ -186,8 +184,10 @@ def test_environment_template_contains_placeholders_only() -> None:
     assert "BACKEND_URL=http://api:8000" in template
     assert "NEXT_PUBLIC_GOOGLE_CLIENT_ID=replace-with-google-client-id" in template
     assert "SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=" in template
-    assert "SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL=" in template
-    assert "CHAT_INDEX_WORKFLOW_TRIGGER_URL=" in template
+    assert "WORKFLOW_TRIGGER_URL=" not in template
+    assert "SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL=" not in template
+    assert "CHAT_INDEX_WORKFLOW_TRIGGER_URL=" not in template
+    assert "INTERNAL_JOB_SECRET=" not in template
     assert "CHAT_GUEST_DAILY_LIMIT=10" in template
     assert "CHAT_USER_DAILY_LIMIT=10" in template
     assert "CHAT_GUEST_RETENTION_DAYS=7" in template

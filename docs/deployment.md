@@ -15,7 +15,7 @@ validation path.
 Company intelligence uses `download`, `parse`, `analyze`, `verify`, and
 `localize`. Supply-chain research uses `collect`, `extract`, `resolve`,
 `verify`, `localize`, and `publish`. Every step checks durable job and stage
-state before writing, which supports safe replay by Workflow and RQ.
+state before writing, which supports safe replay by RQ.
 
 Company research chat uses a durable filing-index job followed by synchronous
 query rewriting, hybrid full-text/vector retrieval, structured context
@@ -46,7 +46,6 @@ reports completion.
 | `SEC_USER_AGENT` | Application name plus monitored contact email |
 | `GUEST_SIGNING_SECRET` | Shared BFF/backend guest assertion secret |
 | `QUOTA_HASH_SECRET` | Backend principal hashing secret |
-| `INTERNAL_JOB_SECRET` | Shared Workflow/API step secret |
 | `RESEARCH_MODEL` | Structured intelligence model identifier |
 | `SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE` | Optional graph-specific model identifier; default `deepseek-v4-flash` |
 | `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED` | Build a quota-free graph after annual filing indexing; default `true` |
@@ -89,8 +88,7 @@ usage. Set `SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=false` when automatic provider
 spend is undesirable.
 
 Use independent random values of at least 32 characters for every secret. The
-frontend and backend receive the same `GUEST_SIGNING_SECRET` and
-`INTERNAL_JOB_SECRET` values.
+frontend and backend receive the same `GUEST_SIGNING_SECRET` value.
 
 The intelligence generator, supply-chain graph Agent, query rewriter, web-search
 router, and answer planner use the `LLM_*` endpoint. This supports

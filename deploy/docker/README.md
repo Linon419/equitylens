@@ -11,7 +11,6 @@ FRONTEND_URL=https://equitylens.example.com
 BACKEND_URL=http://api:8000
 COOKIE_SECURE=true
 GUEST_SIGNING_SECRET=replace-with-shared-32-character-secret
-INTERNAL_JOB_SECRET=replace-with-shared-32-character-secret
 QUOTA_HASH_SECRET=replace-with-backend-32-character-secret
 SEC_USER_AGENT=EquityLens admin@example.com
 ```
@@ -54,9 +53,9 @@ Health endpoints:
 - Backend: `http://localhost:8000/api/v1/health`
 
 The API creates durable job records and Redis dispatches them to the
-`company-intelligence` RQ queue. The worker runs the same idempotent five-step
+`company-intelligence` RQ queue. The worker runs the idempotent five-step
 company-intelligence pipeline, six-step supply-chain graph pipeline, and 10-K
-filing-index job used by Vercel Workflow.
+filing-index job.
 
 Research chat streams through the existing web port (`3000`) and API port
 (`8000`). Preserve Server-Sent Events when an HTTPS reverse proxy fronts the

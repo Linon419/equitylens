@@ -39,7 +39,6 @@ Set these values for Production and Preview:
 BACKEND_URL=https://api.example.com
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=replace-with-google-client-id
 GUEST_SIGNING_SECRET=replace-with-the-same-vps-secret
-INTERNAL_JOB_SECRET=replace-with-the-same-vps-secret
 COOKIE_SECURE=true
 ```
 

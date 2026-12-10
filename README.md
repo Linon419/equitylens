@@ -14,7 +14,7 @@ financial performance, market price, and valuation in one research workspace.
 ![GPT-5.6](https://img.shields.io/badge/GPT--5.6-ready-111827?logo=openai&logoColor=white)
 ![Languages](https://img.shields.io/badge/UI-English%20%7C%20简体中文-2563EB)
 
-[![Deploy EquityLens Web with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens&project-name=equitylens&env=BACKEND_URL%2CNEXT_PUBLIC_GOOGLE_CLIENT_ID%2CGUEST_SIGNING_SECRET%2CINTERNAL_JOB_SECRET%2CCOOKIE_SECURE&envDefaults=%7B%22COOKIE_SECURE%22%3A%22true%22%7D&envDescription=Deploy%20the%20Next.js%20web%20app%20after%20the%20VPS%20API%20is%20ready.&envLink=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens%2Fblob%2Fmain%2Fdeploy%2Fvercel%2FREADME.md)
+[![Deploy EquityLens Web with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens&project-name=equitylens&env=BACKEND_URL%2CNEXT_PUBLIC_GOOGLE_CLIENT_ID%2CGUEST_SIGNING_SECRET%2CCOOKIE_SECURE&envDefaults=%7B%22COOKIE_SECURE%22%3A%22true%22%7D&envDescription=Deploy%20the%20Next.js%20web%20app%20after%20the%20VPS%20API%20is%20ready.&envLink=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens%2Fblob%2Fmain%2Fdeploy%2Fvercel%2FREADME.md)
 
 Vercel hosts the Next.js web app. A long-lived Sydney VPS hosts FastAPI, Redis,
 and the RQ Agent worker.
@@ -238,7 +238,7 @@ Official reference: [OpenAI, GPT-5.6 model guide](https://developers.openai.com/
 | Every important claim carries a durable excerpt | Investors and judges can inspect the evidence behind an answer | [Research chat design](docs/superpowers/specs/2026-07-14-company-research-chat-design.md) |
 | Graph edges separate verified relationships from potential leads | Sparse corporate disclosures can be represented without overstating confidence | [Agentic graph design](docs/superpowers/specs/2026-07-14-agentic-supply-chain-graph-design.md) |
 | Market analysis uses bounded specialist playbooks | Tool selection stays interpretable and computed metrics remain reproducible | [`market_analysis_skills.py`](backend/app/chat/market_analysis_skills.py) |
-| Deployment providers sit behind contracts | Docker and Vercel share domain logic while using different storage and job backends | [Deployment guide](docs/deployment.md) |
+| Deployment providers sit behind contracts | Docker and Vercel+VPS share domain logic and Redis/RQ workers while using different object-storage adapters | [Deployment guide](docs/deployment.md) |
 
 The detailed specs and plans under [`docs/superpowers`](docs/superpowers) show
 how product questions became implementation tasks, validation gates, and shipped

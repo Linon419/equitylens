@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from app.app import app
+
 
 def test_vercel_deploys_only_the_web_service() -> None:
     root = Path(__file__).resolve().parents[2]
@@ -21,7 +25,7 @@ def test_vercel_docs_include_vps_wiring() -> None:
     root = Path(__file__).resolve().parents[2]
     guide = (root / "deploy" / "vercel" / "README.md").read_text()
 
-    assert "INTERNAL_JOB_SECRET" in guide
+    assert "INTERNAL_JOB_SECRET" not in guide
     assert "BACKEND_URL" in guide
     assert "Sydney VPS" in guide
     assert "Redis" in guide
@@ -30,16 +34,23 @@ def test_vercel_docs_include_vps_wiring() -> None:
     assert "private Vercel Blob" in guide
 
 
-def test_vercel_has_a_durable_filing_index_workflow() -> None:
+def test_retired_vercel_workflow_surfaces_are_absent() -> None:
     root = Path(__file__).resolve().parents[2]
-    route = root / "frontend/src/app/api/internal/workflows/filing-index/route.ts"
-    workflow = root / "frontend/src/workflows/filing-index.ts"
 
-    assert route.exists()
-    assert workflow.exists()
-    assert "filingIndexWorkflow" in route.read_text()
-    assert "/filing-index" in workflow.read_text()
-    assert "filing-index:v1" in workflow.read_text()
+    assert not (root / "frontend/src/workflows").exists()
+    assert not (root / "frontend/src/app/api/internal/workflows").exists()
+    assert not (root / "backend/app/api/routes/internal_jobs.py").exists()
+    assert not (root / "backend/vercel.json").exists()
+
+    schema = app.openapi()
+    assert not any(
+        path.startswith("/api/v1/internal/jobs") for path in schema["paths"]
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/internal/jobs/11111111-1111-4111-8111-111111111111/filing-index"
+    )
+    assert response.status_code == 404
 
 
 def test_research_bff_forces_dynamic_uncached_streaming() -> None:

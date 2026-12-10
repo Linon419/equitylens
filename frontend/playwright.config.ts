@@ -25,7 +25,7 @@ export default defineConfig({
     },
     {
       command:
-        `BACKEND_URL=${backendUrl} FRONTEND_URL=${webUrl} NEXT_PUBLIC_GOOGLE_CLIENT_ID=e2e-client COOKIE_SECURE=false GUEST_SIGNING_SECRET=gggggggggggggggggggggggggggggggg INTERNAL_JOB_SECRET=iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii corepack pnpm dev --hostname 127.0.0.1 --port ${webPort}`,
+        `BACKEND_URL=${backendUrl} FRONTEND_URL=${webUrl} NEXT_PUBLIC_GOOGLE_CLIENT_ID=e2e-client COOKIE_SECURE=false GUEST_SIGNING_SECRET=gggggggggggggggggggggggggggggggg corepack pnpm dev --hostname 127.0.0.1 --port ${webPort}`,
       url: `${webUrl}/api/health`,
       reuseExistingServer: false,
       timeout: 120_000,

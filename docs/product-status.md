@@ -54,7 +54,7 @@ Release stage: Phase 2 beta
 | Supply-chain graph | AI source planning/extraction/verification/localization plus deterministic publication gates |
 | Graph evidence | Private S3/MinIO or Vercel Blob artifacts with public capped excerpts |
 | Research chat | Available: model-directed routing, 11 market-analysis playbooks, Yahoo-derived evidence, annual-plus-incremental hybrid filing retrieval, Agent-selected web evidence, SSE, and citation-source binding |
-| Jobs | Database state machine with Vercel Workflow and Redis/RQ adapters |
+| Jobs | Database state machine with Redis/RQ worker queue |
 | Identity | Signed guest principal, rotating Google sessions, same-origin BFF |
 | Quality | Backend suite, 194 frontend tests, production build, and 19 Playwright journeys |
 
@@ -73,7 +73,7 @@ and [company research chat plan](superpowers/plans/2026-07-14-company-research-c
 ## Launch gates
 
 - Licensed production market-data source and redistribution terms
-- Production PostgreSQL, Redis, Workflow, secrets, and monitoring
+- Production PostgreSQL, Redis, RQ worker monitoring, and secret management
 - Object-storage adapter for large filing libraries and lifecycle policies
 - Model evaluation set for business and value-chain claim quality
 - Abuse telemetry, rate monitoring, privacy review, and incident runbooks

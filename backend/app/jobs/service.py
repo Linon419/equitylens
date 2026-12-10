@@ -68,16 +68,6 @@ class SynchronizationServices:
     after_quota_reserved: Callable[[], None] | None = None
 
 
-class UnconfiguredJobBackend:
-    async def enqueue(
-        self,
-        *,
-        job_type: str,
-        payload: dict,
-    ):
-        raise JobDispatchError("job backend is pending configuration", retryable=True)
-
-
 async def synchronize_company(
     session: Session,
     company: Company,

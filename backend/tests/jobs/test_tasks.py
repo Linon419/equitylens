@@ -7,6 +7,7 @@ from rq import Retry
 from app.jobs.errors import PipelineStepError
 from app.jobs.tasks import (
     _prepare_retry,
+    _trigger_system_graph_precompute,
     run_company_intelligence,
     run_filing_index,
     run_supply_chain_graph,
@@ -290,3 +291,111 @@ def test_system_graph_worker_retry_skips_quota_and_resumes_prior_stage(
     assert job.state == "verifying"
     assert job.current_step == "verifying"
     assert job.attempt_count == 1
+
+
+def test_filing_index_precompute_failure_preserves_completed_job(
+    monkeypatch,
+    job_session,
+    job_company,
+) -> None:
+    import asyncio
+
+    now = datetime(2026, 7, 15, 10, tzinfo=UTC)
+    job = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="g" * 64,
+        deduplication_key="filing-precompute-failure",
+        state="completed",
+        current_step="completed",
+        created_at=now,
+        updated_at=now,
+    )
+    job_session.add(job)
+    job_session.commit()
+
+    monkeypatch.setattr("app.jobs.tasks.engine", job_session.get_bind())
+    monkeypatch.setattr(
+        "app.jobs.tasks.settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED",
+        True,
+    )
+    monkeypatch.setattr(
+        "app.jobs.tasks.settings.REDIS_URL",
+        "redis://localhost:6379/0",
+    )
+
+    async def failing_precompute(*args, **kwargs) -> None:
+        del args, kwargs
+        raise RuntimeError("graph dispatch unavailable")
+
+    monkeypatch.setattr(
+        "app.jobs.tasks.precompute_supply_chain_graph",
+        failing_precompute,
+    )
+
+    asyncio.run(_trigger_system_graph_precompute(job.id))
+
+    job_session.refresh(job)
+    assert job.state == "completed"
+
+
+def test_filing_index_precompute_skips_incomplete_job_and_triggers_completed_job(
+    monkeypatch,
+    job_session,
+    job_company,
+) -> None:
+    import asyncio
+
+    now = datetime(2026, 7, 15, 10, tzinfo=UTC)
+    incomplete = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="g" * 64,
+        deduplication_key="filing-precompute-incomplete",
+        state="failed",
+        current_step="embedding",
+        created_at=now,
+        updated_at=now,
+    )
+    completed = IngestionJob(
+        job_type="filing_index",
+        company_id=job_company.id,
+        requested_by_type="guest",
+        requested_by_hash="g" * 64,
+        deduplication_key="filing-precompute-completed",
+        state="completed",
+        current_step="completed",
+        created_at=now,
+        updated_at=now,
+    )
+    job_session.add(incomplete)
+    job_session.add(completed)
+    job_session.commit()
+
+    triggered: list[int] = []
+
+    async def record_precompute(session, *, company_id: int, services) -> None:
+        del session, services
+        triggered.append(company_id)
+
+    monkeypatch.setattr("app.jobs.tasks.engine", job_session.get_bind())
+    monkeypatch.setattr(
+        "app.jobs.tasks.settings.SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED",
+        True,
+    )
+    monkeypatch.setattr(
+        "app.jobs.tasks.settings.REDIS_URL",
+        "redis://localhost:6379/0",
+    )
+    monkeypatch.setattr(
+        "app.jobs.tasks.precompute_supply_chain_graph",
+        record_precompute,
+    )
+
+    asyncio.run(_trigger_system_graph_precompute(incomplete.id))
+    assert triggered == []
+
+    asyncio.run(_trigger_system_graph_precompute(completed.id))
+    assert triggered == [job_company.id]

@@ -5,7 +5,6 @@ from app.api.routes import (
     chat,
     companies,
     health,
-    internal_jobs,
     jobs,
     watchlist,
 )
@@ -16,5 +15,4 @@ api_router.include_router(auth.router, tags=["auth"])
 api_router.include_router(companies.router, tags=["companies"])
 api_router.include_router(chat.router, tags=["chat"])
 api_router.include_router(jobs.router, tags=["jobs"])
-api_router.include_router(internal_jobs.router, tags=["internal-jobs"])
 api_router.include_router(watchlist.router, tags=["watchlist"])

@@ -123,7 +123,7 @@ class FakeJobBackend:
 
     async def enqueue(self, *, job_type: str, payload: dict) -> JobSubmission:
         self.calls.append({"job_type": job_type, "payload": payload})
-        return JobSubmission(job_id=f"workflow:{payload['job_id']}")
+        return JobSubmission(job_id=f"rq:{payload['job_id']}")
 
 
 class FakeSecProvider:

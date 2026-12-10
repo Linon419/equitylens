@@ -21,7 +21,6 @@ ENV = {
     "SEC_USER_AGENT": "EquityLens e2e admin@example.com",
     "GUEST_SIGNING_SECRET": "g" * 32,
     "QUOTA_HASH_SECRET": "q" * 32,
-    "INTERNAL_JOB_SECRET": "i" * 32,
     "REDIS_URL": "redis://localhost:6379/0",
     "S3_ENDPOINT_URL": "http://localhost:9000",
     "S3_BUCKET": "filings",

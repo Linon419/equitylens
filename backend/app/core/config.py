@@ -13,7 +13,6 @@ DEFAULT_SUPPLY_CHAIN_GRAPH_MODEL = "deepseek-v4-flash"
 
 
 class DeploymentTarget(StrEnum):
-    VERCEL = "vercel"
     DOCKER = "docker"
     VPS = "vps"
 
@@ -24,7 +23,6 @@ class ObjectStorageProviderName(StrEnum):
 
 
 class JobBackendName(StrEnum):
-    VERCEL_WORKFLOW = "vercel_workflow"
     RQ = "rq"
 
 
@@ -118,11 +116,6 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY_ID: str | None = None
     S3_SECRET_ACCESS_KEY: str | None = None
     BLOB_READ_WRITE_TOKEN: str | None = None
-    WORKFLOW_SERVICE_URL: str | None = None
-    VERCEL_URL: str | None = None
-    VERCEL_PROJECT_PRODUCTION_URL: str | None = None
-    WORKFLOW_TRIGGER_URL: str | None = None
-    SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL: str | None = None
 
     MARKET_DATA_PROVIDER: MarketDataProviderName = MarketDataProviderName.YAHOO
     SEC_USER_AGENT: str
@@ -172,11 +165,9 @@ class Settings(BaseSettings):
     CHAT_PROMPT_VERSION: str = "company-chat.2026-07-15-market-analysis"
     CHAT_ANSWER_SCHEMA_VERSION: str = "company-chat.v1"
     CHAT_INDEX_SCHEMA_VERSION: str = "filing-chunk.v2"
-    CHAT_INDEX_WORKFLOW_TRIGGER_URL: str | None = None
     CHAT_WEB_ARTIFACT_PREFIX: str = "chat-web"
     GUEST_SIGNING_SECRET: str
     QUOTA_HASH_SECRET: str
-    INTERNAL_JOB_SECRET: str
 
     MARKET_QUOTE_TTL_SECONDS: int = 15 * 60
     COMPANY_PROFILE_TTL_SECONDS: int = 7 * 24 * 60 * 60
@@ -206,46 +197,6 @@ class Settings(BaseSettings):
     @property
     def CHAT_MODEL(self) -> str:
         return self.CHAT_MODEL_OVERRIDE or self.RESEARCH_MODEL
-
-    @property
-    def COMPANY_WORKFLOW_TRIGGER_URL(self) -> str | None:
-        return self.WORKFLOW_TRIGGER_URL or self._workflow_service_endpoint(
-            "company-intelligence"
-        )
-
-    @property
-    def GRAPH_WORKFLOW_TRIGGER_URL(self) -> str | None:
-        return (
-            self.SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL
-            or self._workflow_service_endpoint("supply-chain-graph")
-        )
-
-    @property
-    def FILING_INDEX_WORKFLOW_TRIGGER_URL(self) -> str | None:
-        return self.CHAT_INDEX_WORKFLOW_TRIGGER_URL or self._workflow_service_endpoint(
-            "filing-index"
-        )
-
-    def _workflow_service_endpoint(self, workflow: str) -> str | None:
-        origin = self._workflow_origin()
-        if not origin:
-            return None
-        return f"{origin}/api/internal/workflows/{workflow}"
-
-    def _workflow_origin(self) -> str | None:
-        for candidate in (
-            self.WORKFLOW_SERVICE_URL,
-            self.VERCEL_URL,
-            self.VERCEL_PROJECT_PRODUCTION_URL,
-        ):
-            if candidate:
-                normalized = candidate.rstrip("/")
-                return (
-                    normalized
-                    if "://" in normalized
-                    else f"https://{normalized}"
-                )
-        return None
 
     @property
     def LLM_API_KEY_VALUE(self) -> str:
@@ -372,10 +323,6 @@ class Settings(BaseSettings):
                 ObjectStorageProviderName.S3,
                 JobBackendName.RQ,
             ),
-            DeploymentTarget.VERCEL: (
-                ObjectStorageProviderName.VERCEL_BLOB,
-                JobBackendName.VERCEL_WORKFLOW,
-            ),
             DeploymentTarget.VPS: (
                 ObjectStorageProviderName.VERCEL_BLOB,
                 JobBackendName.RQ,
@@ -388,7 +335,6 @@ class Settings(BaseSettings):
         if actual != expected[self.DEPLOYMENT_TARGET]:
             label = {
                 DeploymentTarget.DOCKER: "Docker",
-                DeploymentTarget.VERCEL: "Vercel",
                 DeploymentTarget.VPS: "VPS",
             }[self.DEPLOYMENT_TARGET]
             raise ValueError(f"{label} profile requires its matching providers")
@@ -400,9 +346,6 @@ class Settings(BaseSettings):
                 "S3_BUCKET",
                 "S3_ACCESS_KEY_ID",
                 "S3_SECRET_ACCESS_KEY",
-            ),
-            DeploymentTarget.VERCEL: (
-                "BLOB_READ_WRITE_TOKEN",
             ),
             DeploymentTarget.VPS: (
                 "REDIS_URL",
@@ -424,7 +367,6 @@ class Settings(BaseSettings):
             for field in (
                 "GUEST_SIGNING_SECRET",
                 "QUOTA_HASH_SECRET",
-                "INTERNAL_JOB_SECRET",
             )
             if len(getattr(self, field)) < 32
         ]

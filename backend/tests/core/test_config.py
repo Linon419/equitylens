@@ -13,7 +13,6 @@ BASE = {
     "SEC_USER_AGENT": "EquityLens test admin@example.com",
     "GUEST_SIGNING_SECRET": "g" * 32,
     "QUOTA_HASH_SECRET": "q" * 32,
-    "INTERNAL_JOB_SECRET": "i" * 32,
 }
 
 DOCKER_PROVIDERS = {
@@ -22,11 +21,6 @@ DOCKER_PROVIDERS = {
     "S3_BUCKET": "filings",
     "S3_ACCESS_KEY_ID": "test-access-key",
     "S3_SECRET_ACCESS_KEY": "test-secret-key",
-}
-
-VERCEL_PROVIDERS = {
-    "BLOB_READ_WRITE_TOKEN": "test-blob-token",
-    "VERCEL_URL": "equitylens-preview.vercel.app",
 }
 
 
@@ -377,30 +371,31 @@ def test_supply_chain_graph_rejects_invalid_bounds(
         Settings(**BASE, **DOCKER_PROVIDERS, **overrides)
 
 
-def test_vercel_profile_accepts_vercel_providers() -> None:
-    settings = Settings(
-        **BASE,
-        **VERCEL_PROVIDERS,
-        DEPLOYMENT_TARGET="vercel",
-        OBJECT_STORAGE_PROVIDER="vercel_blob",
-        JOB_BACKEND="vercel_workflow",
-    )
-
-    assert settings.DEPLOYMENT_TARGET == "vercel"
-    assert settings.COMPANY_WORKFLOW_TRIGGER_URL == (
-        "https://equitylens-preview.vercel.app/api/internal/workflows/company-intelligence"
-    )
-    assert settings.GRAPH_WORKFLOW_TRIGGER_URL == (
-        "https://equitylens-preview.vercel.app/api/internal/workflows/supply-chain-graph"
-    )
-    assert settings.FILING_INDEX_WORKFLOW_TRIGGER_URL == (
-        "https://equitylens-preview.vercel.app/api/internal/workflows/filing-index"
-    )
+def test_retired_vercel_workflow_profile_and_backend_are_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            **BASE,
+            BLOB_READ_WRITE_TOKEN="test-blob-token",
+            DEPLOYMENT_TARGET="vercel",
+            OBJECT_STORAGE_PROVIDER="vercel_blob",
+            JOB_BACKEND="rq",
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            **BASE,
+            **DOCKER_PROVIDERS,
+            DEPLOYMENT_TARGET="docker",
+            OBJECT_STORAGE_PROVIDER="s3",
+            JOB_BACKEND="vercel_workflow",
+        )
 
 
 def test_profile_rejects_mixed_provider_configuration() -> None:
     with pytest.raises(ValidationError, match="Docker profile requires"):
         Settings(
+            _env_file=None,
             **BASE,
             **DOCKER_PROVIDERS,
             DEPLOYMENT_TARGET="docker",
@@ -409,45 +404,42 @@ def test_profile_rejects_mixed_provider_configuration() -> None:
         )
 
 
+def test_docker_and_vps_profiles_require_their_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("S3_BUCKET", raising=False)
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    with pytest.raises(ValidationError, match="docker profile is missing: S3_BUCKET"):
+        Settings(
+            _env_file=None,
+            **BASE,
+            REDIS_URL="redis://localhost:6379/0",
+            S3_ENDPOINT_URL="http://localhost:9000",
+            S3_ACCESS_KEY_ID="test-access-key",
+            S3_SECRET_ACCESS_KEY="test-secret-key",
+            DEPLOYMENT_TARGET="docker",
+            OBJECT_STORAGE_PROVIDER="s3",
+            JOB_BACKEND="rq",
+        )
+    with pytest.raises(
+        ValidationError, match="vps profile is missing: BLOB_READ_WRITE_TOKEN"
+    ):
+        Settings(
+            _env_file=None,
+            **BASE,
+            REDIS_URL="redis://redis:6379/0",
+            DEPLOYMENT_TARGET="vps",
+            OBJECT_STORAGE_PROVIDER="vercel_blob",
+            JOB_BACKEND="rq",
+        )
+
+
 @pytest.mark.parametrize(
     "field",
-    ["GUEST_SIGNING_SECRET", "QUOTA_HASH_SECRET", "INTERNAL_JOB_SECRET"],
+    ["GUEST_SIGNING_SECRET", "QUOTA_HASH_SECRET"],
 )
 def test_profile_rejects_short_phase_2_secrets(field: str) -> None:
     values = {**BASE, **DOCKER_PROVIDERS, field: "short"}
 
     with pytest.raises(ValidationError, match=field):
-        Settings(**values)
-
-
-def test_vercel_profile_allows_build_before_system_url_is_injected() -> None:
-    settings = Settings(
-        **BASE,
-        BLOB_READ_WRITE_TOKEN="test-blob-token",
-        DEPLOYMENT_TARGET="vercel",
-        OBJECT_STORAGE_PROVIDER="vercel_blob",
-        JOB_BACKEND="vercel_workflow",
-    )
-
-    assert settings.COMPANY_WORKFLOW_TRIGGER_URL is None
-
-
-def test_vercel_profile_keeps_explicit_workflow_url_compatibility() -> None:
-    settings = Settings(
-        **BASE,
-        BLOB_READ_WRITE_TOKEN="test-blob-token",
-        WORKFLOW_TRIGGER_URL=(
-            "https://web.example/api/internal/workflows/company-intelligence"
-        ),
-        SUPPLY_CHAIN_WORKFLOW_TRIGGER_URL=(
-            "https://web.example/api/internal/workflows/supply-chain-graph"
-        ),
-        CHAT_INDEX_WORKFLOW_TRIGGER_URL=(
-            "https://web.example/api/internal/workflows/filing-index"
-        ),
-        DEPLOYMENT_TARGET="vercel",
-        OBJECT_STORAGE_PROVIDER="vercel_blob",
-        JOB_BACKEND="vercel_workflow",
-    )
-
-    assert settings.COMPANY_WORKFLOW_TRIGGER_URL == settings.WORKFLOW_TRIGGER_URL
+        Settings(_env_file=None, **values)

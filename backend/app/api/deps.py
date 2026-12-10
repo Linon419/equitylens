@@ -68,9 +68,7 @@ from app.jobs.rq_backend import RQJobBackend
 from app.jobs.schemas import JobBackend
 from app.jobs.service import (
     GraphSynchronizationServices,
-    UnconfiguredJobBackend,
 )
-from app.jobs.vercel_backend import VercelWorkflowBackend
 from app.market_data.synthetic import SyntheticMarketDataProvider
 from app.market_data.yahoo import YahooMarketDataProvider
 from app.models.auth_model import AuthSession
@@ -237,38 +235,16 @@ QuotaRepositoryDep = Annotated[
 
 
 async def get_job_backend() -> AsyncIterator[JobBackend]:
-    if settings.JOB_BACKEND.value == "rq":
-        from redis import Redis
-        from rq import Queue
+    from redis import Redis
+    from rq import Queue
 
-        if settings.REDIS_URL is None:
-            raise RuntimeError("REDIS_URL is required for the RQ backend")
-        queue = Queue(
-            "company-intelligence",
-            connection=Redis.from_url(settings.REDIS_URL),
-        )
-        yield RQJobBackend(queue)
-        return
-    if settings.JOB_BACKEND.value == "vercel_workflow":
-        company_trigger_url = settings.COMPANY_WORKFLOW_TRIGGER_URL
-        graph_trigger_url = settings.GRAPH_WORKFLOW_TRIGGER_URL
-        filing_index_trigger_url = settings.FILING_INDEX_WORKFLOW_TRIGGER_URL
-        if (
-            not company_trigger_url
-            or not graph_trigger_url
-            or not filing_index_trigger_url
-        ):
-            raise RuntimeError("Workflow trigger URLs are required")
-        async with httpx.AsyncClient(timeout=15) as client:
-            yield VercelWorkflowBackend(
-                client,
-                company_trigger_url,
-                settings.INTERNAL_JOB_SECRET,
-                supply_chain_trigger_url=graph_trigger_url,
-                filing_index_trigger_url=filing_index_trigger_url,
-            )
-        return
-    yield UnconfiguredJobBackend()
+    if settings.REDIS_URL is None:
+        raise RuntimeError("REDIS_URL is required for the RQ backend")
+    queue = Queue(
+        "company-intelligence",
+        connection=Redis.from_url(settings.REDIS_URL),
+    )
+    yield RQJobBackend(queue)
 
 
 JobBackendDep = Annotated[JobBackend, Depends(get_job_backend)]
