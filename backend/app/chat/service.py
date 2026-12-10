@@ -5,10 +5,27 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from loguru import logger
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 from sqlmodel import Session
 
-from app.chat.agent.answer_schemas import stored_response_kind
+from app.chat._service_formatting import (
+    error_code as _error_code,
+)
+from app.chat._service_formatting import (
+    history_line as _history_line,
+)
+from app.chat._service_formatting import (
+    public_message as _public_message,
+)
+from app.chat._service_formatting import (
+    render_content as _render_content,
+)
+from app.chat._service_formatting import (
+    section_events as _section_events,
+)
+from app.chat._service_formatting import (
+    stored_answer as _stored_answer,
+)
 from app.chat.agent.citation_binding import bind_answer_citations
 from app.chat.agent.intents import AgentRouteDecision
 from app.chat.ai_sdk_stream import ChatStreamEvent
@@ -32,11 +49,7 @@ from app.chat.schemas import (
     ContextSelection,
     ErrorEvent,
     MessageCreate,
-    MessagePublic,
-    ResearchAnswerPlan,
-    SectionEvent,
     StageEvent,
-    StoredAgentAnswer,
     StoredPlainAnswer,
     StoredResearchAnswer,
     StructuredContextPack,
@@ -62,7 +75,6 @@ __all__ = [
 ]
 
 _CONTEXT_LIST = TypeAdapter(list[ContextSelection])
-_STORED_ANSWER = TypeAdapter(StoredAgentAnswer)
 _RETRYABLE_CODES = {
     "CHAT_INTENT_ROUTING_FAILED",
     "CHAT_RETRIEVAL_FAILED",
@@ -70,13 +82,6 @@ _RETRYABLE_CODES = {
     "CHAT_ANSWER_GENERATION_FAILED",
     "CHAT_ANSWER_VERIFICATION_FAILED",
     "CHAT_STREAM_CANCELLED",
-}
-_STAGE_CODES = {
-    "route": "CHAT_INTENT_ROUTING_FAILED",
-    "retrieval": "CHAT_RETRIEVAL_FAILED",
-    "web": "CHAT_WEB_SEARCH_FAILED",
-    "compose": "CHAT_ANSWER_GENERATION_FAILED",
-    "verify": "CHAT_ANSWER_VERIFICATION_FAILED",
 }
 
 
@@ -659,92 +664,3 @@ class CompanyResearchChatService:
             "stage",
             StageEvent(stage=stage, status_key=f"chat.stage.{stage}"),
         )
-
-
-def _section_events(
-    plan: ResearchAnswerPlan,
-    citations: list[CitationPublic],
-) -> list[ChatStreamEvent]:
-    sections = _section_values(plan, citations)
-    return [
-        ChatStreamEvent("section", SectionEvent(section=name, delta=text))
-        for name, text in sections
-    ]
-
-
-def _render_content(plan, citations, locale: str) -> str:
-    headings = (
-        ("结论", "关键证据", "风险与不确定性", "来源")
-        if locale == "zh-CN"
-        else ("Conclusion", "Key evidence", "Risks and uncertainties", "Sources")
-    )
-    values = [value for _, value in _section_values(plan, citations)]
-    return "\n\n".join(
-        f"## {heading}\n\n{value}"
-        for heading, value in zip(headings, values, strict=True)
-    )
-
-
-def _section_values(plan, citations) -> tuple[tuple[str, str], ...]:
-    source_lines = [
-        f"- [{citation.ordinal + 1}] {citation.title}" for citation in citations
-    ]
-    return (
-        ("direct_conclusion", plan.direct_conclusion.text),
-        ("key_evidence", _point_list(plan.key_evidence)),
-        ("risks_and_uncertainties", _point_list(plan.risks_and_uncertainties)),
-        ("sources", "\n".join(source_lines)),
-    )
-
-
-def _point_list(points) -> str:
-    return "\n".join(f"- {point.text}" for point in points)
-
-
-def _history_line(message: ConversationMessage) -> str:
-    return f"{message.role}: {message.content}"
-
-
-def _public_message(
-    message: ConversationMessage,
-    citations: list[CitationPublic],
-) -> MessagePublic:
-    return MessagePublic(
-        id=message.id,
-        conversation_id=message.conversation_id,
-        reply_to_message_id=message.reply_to_message_id,
-        role=message.role,
-        state=message.state,
-        content=message.content,
-        locale=message.locale,
-        response_kind=_message_response_kind(message),
-        evidence_coverage=message.evidence_coverage,
-        error_code=message.error_code,
-        attempt_count=message.attempt_count,
-        created_at=message.created_at,
-        completed_at=message.completed_at,
-        citations=citations,
-    )
-
-
-def _error_code(error: Exception, stage: str) -> str:
-    if isinstance(error, DomainError) and error.code.startswith("CHAT_"):
-        return error.code
-    return _STAGE_CODES[stage]
-
-
-def _stored_answer(payload: dict) -> StoredResearchAnswer | StoredPlainAnswer:
-    try:
-        return _STORED_ANSWER.validate_python(payload)
-    except ValidationError:
-        return StoredResearchAnswer(
-            is_follow_up=False,
-            resolved_question="",
-            answer=ResearchAnswerPlan.model_validate(payload),
-        )
-
-
-def _message_response_kind(message: ConversationMessage):
-    if message.role != "assistant" or message.answer_plan is None:
-        return None
-    return stored_response_kind(message.answer_plan)
