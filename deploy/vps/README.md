@@ -41,27 +41,33 @@ and `GUEST_SIGNING_SECRET` must match the value configured in Vercel.
 
 Use `REVERSE_PROXY_MODE=caddy` on a clean server where this Compose project owns
 ports 80 and 443. Use `REVERSE_PROXY_MODE=external` when 1Panel, Nginx, or
-another host proxy already owns HTTPS. The API binds only to
-`127.0.0.1:API_PORT`, with `18000` as the default.
+another host proxy already owns HTTPS. The API runs in one of two slots, bound
+only to `127.0.0.1`: blue on `API_BLUE_PORT` (default `18001`) and green on
+`API_GREEN_PORT` (default `18002`).
 
 ## 3. Start the API and worker
 
-```bash
-chmod +x deploy/vps/deploy.sh
-./deploy/vps/deploy.sh
+In `caddy` mode, Caddy obtains and renews the TLS certificate automatically, so
+skip to the deploy command. In `external` mode, connect the host proxy first.
+PostgreSQL and Redis have no public ports.
+
+Each deploy writes `deploy/vps/state/upstream.conf`, which sets
+`$equitylens_api_upstream` to the active slot and adds an `X-EquityLens-Slot`
+response header. Include it in the `server` block of the API domain, and set
+`EXTERNAL_RELOAD_CMD` to install the file and reload the proxy. For 1Panel, whose
+site config already includes `proxy/*.conf`:
+
+```dotenv
+EXTERNAL_RELOAD_CMD=cp /opt/equitylens/deploy/vps/state/upstream.conf /opt/1panel/www/sites/api.example.com/proxy/00-upstream.conf && docker exec OPENRESTY_CONTAINER nginx -t && docker exec OPENRESTY_CONTAINER nginx -s reload
 ```
 
-In `caddy` mode, Caddy obtains and renews the TLS certificate automatically. In
-`external` mode, configure the existing host proxy to forward the API domain to
-`http://127.0.0.1:18000`. Disable proxy buffering and use long read/send
-timeouts for research-chat SSE streams. PostgreSQL and Redis have no public
-ports.
-
-Example Nginx/OpenResty location:
+Then point the location at the variable. Disable proxy buffering and use long
+read/send timeouts for research-chat SSE streams. Do not put `add_header` inside
+the location, because Nginx would then drop the slot header:
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:18000;
+    proxy_pass $equitylens_api_upstream;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -74,13 +80,32 @@ location / {
 }
 ```
 
+Deploy to the inactive slot and switch traffic to it:
+
+```bash
+chmod +x deploy/vps/deploy.sh
+./deploy/vps/deploy.sh
+```
+
+The script reports success only after `https://API_DOMAIN` answers from the new
+slot. If that check fails, it switches back to the previous slot.
+
 Useful operations:
 
 ```bash
-docker compose --env-file deploy/vps/.env -f deploy/vps/docker-compose.yml ps
-docker compose --env-file deploy/vps/.env -f deploy/vps/docker-compose.yml logs -f api worker
-docker compose --env-file deploy/vps/.env -f deploy/vps/docker-compose.yml restart api worker
+./deploy/vps/deploy.sh --status
+./deploy/vps/deploy.sh --rollback
+docker compose --env-file deploy/vps/.env -f deploy/vps/docker-compose.yml --profile blue logs -f api-blue worker-blue
+docker compose --env-file deploy/vps/.env -f deploy/vps/docker-compose.yml --profile blue restart api-blue worker-blue
 ```
+
+### Moving from the single `api` / `worker` setup
+
+The first blue/green deploy leaves the old `api` and `worker` containers running
+on port 18000, and `--rollback` has no previous slot yet. After the switch is
+verified, stop them with `docker stop equitylens-vps-api-1
+equitylens-vps-worker-1`. To go back, start them again and point the host proxy
+at `http://127.0.0.1:18000`.
 
 ## 4. Back up PostgreSQL
 

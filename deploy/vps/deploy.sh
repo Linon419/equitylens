@@ -111,26 +111,30 @@ EOF
   cat > "$nginx_tmp" <<EOF
 # Managed by deploy/vps/deploy.sh (active slot: ${slot})
 set \$equitylens_api_upstream http://127.0.0.1:${port};
+add_header X-EquityLens-Slot "${slot}" always;
 EOF
   mv "$nginx_tmp" "$STATE_DIR/upstream.conf"
 
   printf '%s\n' "$port" > "$STATE_DIR/upstream-port"
 }
 
+response_header() {
+  tr -d '\r' < "$1" | awk -F': *' -v name="$2" 'tolower($1)==name{print $2}' | tail -n 1
+}
+
+# Usage: wait_for_url URL EXPECTED_VERSION [EXPECTED_SLOT]; empty values are not checked.
 wait_for_url() {
   url="$1"
   expected_version="$2"
+  expected_slot="${3:-}"
   header_tmp="$(mktemp)"
   attempt=1
   while [ "$attempt" -le 30 ]; do
-    if curl --fail --silent --show-error --dump-header "$header_tmp" "$url" >/dev/null 2>&1; then
-      if [ -n "$expected_version" ]; then
-        actual_version="$(tr -d '\r' < "$header_tmp" | awk -F': *' 'tolower($1)=="equitylens-version"{print $2}' | tail -n 1)"
-        if [ "$actual_version" = "$expected_version" ]; then
-          rm -f "$header_tmp"
-          return 0
-        fi
-      else
+    if curl --fail --silent --show-error --max-time 10 --dump-header "$header_tmp" "$url" >/dev/null 2>&1; then
+      actual_version="$(response_header "$header_tmp" equitylens-version)"
+      actual_slot="$(response_header "$header_tmp" x-equitylens-slot)"
+      if [ "${expected_version:-$actual_version}" = "$actual_version" ] &&
+        [ "${expected_slot:-$actual_slot}" = "$actual_slot" ]; then
         rm -f "$header_tmp"
         return 0
       fi
@@ -149,7 +153,7 @@ reload_proxy() {
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile "$slot" --profile caddy up -d caddy
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile "$slot" --profile caddy exec -T caddy \
       caddy reload --config /etc/caddy/Caddyfile
-  elif [ -n "$EXTERNAL_RELOAD_CMD" ]; then
+  else
     sh -c "$EXTERNAL_RELOAD_CMD"
   fi
 }
@@ -201,6 +205,11 @@ case "$REVERSE_PROXY_MODE" in
     ;;
 esac
 
+if [ "$REVERSE_PROXY_MODE" = "external" ] && [ -z "$EXTERNAL_RELOAD_CMD" ]; then
+  echo "EXTERNAL_RELOAD_CMD is required when REVERSE_PROXY_MODE=external; without it the host proxy keeps serving the old backend. See deploy/vps/README.md." >&2
+  exit 1
+fi
+
 if [ "$ROLLBACK" = "true" ]; then
   if [ -z "$PREVIOUS_SLOT" ]; then
     echo "Cannot rollback: no previous slot recorded in $STATE_DIR/previous-slot." >&2
@@ -230,12 +239,14 @@ if [ "$ROLLBACK" != "true" ] && [ -f "$OPENAPI_FILE" ]; then
   EXPECTED_API_VERSION="$(sed -n 's/.*"x-api-version": "\([^"]*\)".*/\1/p' "$OPENAPI_FILE" | head -n 1)"
 fi
 
+PUBLIC_READINESS_URL="https://$API_DOMAIN/api/v1/health/ready"
 if [ "$REVERSE_PROXY_MODE" = "caddy" ]; then
   PROXY_PROFILE="--profile caddy"
-  PUBLIC_READINESS_URL="https://$API_DOMAIN/api/v1/health/ready"
+  PUBLIC_SLOT=""
 else
   PROXY_PROFILE=""
-  PUBLIC_READINESS_URL="http://127.0.0.1:$TARGET_PORT/api/v1/health/ready"
+  # upstream.conf makes the host proxy report which slot it routes to.
+  PUBLIC_SLOT="$TARGET_SLOT"
 fi
 
 cd "$ROOT_DIR"
@@ -275,13 +286,14 @@ if ! wait_for_url "$SLOT_READINESS_URL" "$EXPECTED_API_VERSION"; then
 fi
 
 # Atomically cut traffic over to the verified target slot.
-reload_proxy "$TARGET_SLOT"
-
-if ! wait_for_url "$PUBLIC_READINESS_URL" "$EXPECTED_API_VERSION"; then
+if ! reload_proxy "$TARGET_SLOT" ||
+  ! wait_for_url "$PUBLIC_READINESS_URL" "$EXPECTED_API_VERSION" "$PUBLIC_SLOT"; then
   echo "Public verification failed at ${PUBLIC_READINESS_URL} after switching to ${TARGET_SLOT}." >&2
   if [ -n "$ACTIVE_SLOT" ] && [ "$ACTIVE_SLOT" != "$TARGET_SLOT" ]; then
     echo "Automatically rolling traffic back to ${ACTIVE_SLOT}..." >&2
     reload_proxy "$ACTIVE_SLOT"
+  else
+    echo "No previous slot to restore; point the host proxy back at the old backend by hand." >&2
   fi
   exit 1
 fi

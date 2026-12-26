@@ -178,9 +178,10 @@ serverless dependency installation from page requests while keeping Agent
 dependencies loaded in long-lived containers.
 
 Set `REVERSE_PROXY_MODE=external` when the VPS already runs 1Panel/OpenResty or
-another HTTPS proxy. FastAPI is then published only on
-`127.0.0.1:${API_PORT:-18000}` for the host proxy. The `caddy` mode activates
-the Compose Caddy profile when the project owns ports 80 and 443.
+another HTTPS proxy. FastAPI is then published only on `127.0.0.1`, on
+`API_BLUE_PORT` (18001) or `API_GREEN_PORT` (18002), and `EXTERNAL_RELOAD_CMD`
+must switch the host proxy between them; see `deploy/vps/README.md`. The `caddy`
+mode activates the Compose Caddy profile when the project owns ports 80 and 443.
 
 ```dotenv
 DEPLOYMENT_TARGET=vps
@@ -241,7 +242,7 @@ citations are deleted after seven days by the lifecycle cleanup path.
 SEC EDGAR requests must carry `SEC_USER_AGENT` with an application name and
 contact address. Keep request volume within the [SEC automated-access policy](https://www.sec.gov/about/webmaster-frequently-asked-questions).
 
-Set `MARKET_DATA_PROVIDER=synthetic` for hackathon judging and other
+Set `MARKET_DATA_PROVIDER=synthetic` for demos and other
 credential-free evaluation environments. This profile makes zero external
 market-data requests, serves deterministic fabricated values labeled
 `synthetic-evaluation-v1`, and leaves Yahoo market-analysis chat evidence
