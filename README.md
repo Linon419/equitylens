@@ -14,12 +14,10 @@ financial performance, market price, and valuation in one research workspace.
 ![GPT-5.6](https://img.shields.io/badge/GPT--5.6-ready-111827?logo=openai&logoColor=white)
 ![Languages](https://img.shields.io/badge/UI-English%20%7C%20简体中文-2563EB)
 
-[![Deploy EquityLens Web with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens&project-name=equitylens&env=BACKEND_URL%2CNEXT_PUBLIC_GOOGLE_CLIENT_ID%2CGUEST_SIGNING_SECRET%2CCOOKIE_SECURE&envDefaults=%7B%22COOKIE_SECURE%22%3A%22true%22%7D&envDescription=Deploy%20the%20Next.js%20web%20app%20after%20the%20VPS%20API%20is%20ready.&envLink=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens%2Fblob%2Fmain%2Fdeploy%2Fvercel%2FREADME.md)
-
 Vercel hosts the Next.js web app. A long-lived Sydney VPS hosts FastAPI, Redis,
 and the RQ Agent worker.
 
-[Judge's path](#judges-quick-path) · [Walkthrough](docs/interview-walkthrough.md) · [GPT-5.6](#gpt-56-integration) · [Setup](#quick-start) · [Sample data](#sample-data-and-reproducible-evaluation) · [Testing](#quality-gates) · [Codex](#how-codex-accelerated-development)
+**[Live demo](https://equitylens-nu.vercel.app/en-US/dashboard)** · [Architecture walkthrough](docs/interview-walkthrough.md) · [Run it locally](#quick-start) · [Tests](#quality-gates)
 
 </div>
 
@@ -34,6 +32,48 @@ and the RQ Agent worker.
 > persistent watchlists are implemented.
 > Market-data licensing review and production infrastructure remain launch gates.
 
+## Key technical decisions
+
+| Decision | Why it matters | Decision record |
+|---|---|---|
+| AI proposes; deterministic services publish | Model judgment remains useful while source, quota, schema, and persistence guarantees stay testable | [Platform design](docs/superpowers/specs/2026-07-13-us-equity-research-platform-design.md) |
+| Every important claim carries a durable excerpt | Readers can inspect the evidence behind an answer | [Research chat design](docs/superpowers/specs/2026-07-14-company-research-chat-design.md) |
+| Graph edges separate verified relationships from potential leads | Sparse corporate disclosures can be represented without overstating confidence | [Agentic graph design](docs/superpowers/specs/2026-07-14-agentic-supply-chain-graph-design.md) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    investor["Investor browser"] --> web["Next.js web app"]
+    web --> bff["Same-origin research BFF"]
+    bff --> api["Sydney VPS FastAPI API"]
+    api --> db
+    db[("PostgreSQL + pgvector")]
+    api --> storage["Document storage"]
+    api --> jobs["Durable job record"]
+    jobs --> graphAgent["Supply-chain graph Agent"]
+    api --> chat["Company research chat Agent"]
+    jobs --> worker["RQ worker"]
+    api --> sec["SEC EDGAR"]
+    api --> market["Yahoo adapter"]
+    api --> search["Tavily Search"]
+    api --> llm["Structured LLM generation"]
+    worker --> sec
+    worker --> llm
+    worker --> db
+    graphAgent --> storage
+    graphAgent --> llm
+    chat --> db
+    chat --> storage
+    chat --> llm
+    chat --> search
+    db --> api
+```
+
+The project started from the open-source
+[`fastapi-langchain-rag`](https://github.com/mazzasaverio/fastapi-langchain-rag) template in July 2026;
+see [Acknowledgements](#acknowledgements) for what was retained.
+
 ## Why EquityLens
 
 Retail investors often assemble company research across filings, quote pages,
@@ -47,11 +87,11 @@ and six connected questions:
 5. How does the current price compare with earnings and peer valuations?
 6. Which primary source supports each conclusion?
 
-## Judge's quick path
+## Quick tour
 
 | Goal | Fastest path | Evidence produced |
 |---|---|---|
-| See the product | Start the Docker profile and open `/en-US/dashboard` | Bilingual company search, financials, valuation, graph, and research chat |
+| See the product | Open the [live demo](https://equitylens-nu.vercel.app/en-US/dashboard), or start the Docker profile | Bilingual company search, financials, valuation, graph, and research chat |
 | Exercise the full research flow | Search `AAPL`, run company analysis, generate the graph, then ask a filing question | Durable jobs, official-source excerpts, citations, and persisted conversation state |
 | Evaluate without provider credentials | Use `MARKET_DATA_PROVIDER=synthetic` or run the deterministic integration journey below | Real routes and persistence with fabricated market values plus checked-in SEC, graph, and chat fixtures |
 | Review engineering quality | Run the backend and frontend quality gates | Lint, unit, integration, coverage, type, build, and browser-test results |
@@ -97,35 +137,7 @@ The research-chat retrieval, citation, streaming, and lifecycle decisions live
 in the [`company research chat design`](docs/superpowers/specs/2026-07-14-company-research-chat-design.md)
 and [`company research chat plan`](docs/superpowers/plans/2026-07-14-company-research-chat.md).
 
-## Architecture
-
-```mermaid
-flowchart LR
-    investor["Investor browser"] --> web["Next.js web app"]
-    web --> bff["Same-origin research BFF"]
-    bff --> api["Sydney VPS FastAPI API"]
-    api --> db
-    db[("PostgreSQL + pgvector")]
-    api --> storage["Document storage"]
-    api --> jobs["Durable job record"]
-    jobs --> graphAgent["Supply-chain graph Agent"]
-    api --> chat["Company research chat Agent"]
-    jobs --> worker["RQ worker"]
-    api --> sec["SEC EDGAR"]
-    api --> market["Yahoo adapter"]
-    api --> search["Tavily Search"]
-    api --> llm["Structured LLM generation"]
-    worker --> sec
-    worker --> llm
-    worker --> db
-    graphAgent --> storage
-    graphAgent --> llm
-    chat --> db
-    chat --> storage
-    chat --> llm
-    chat --> search
-    db --> api
-```
+## Deployment profiles and research flows
 
 The provider contracts keep deployment-specific infrastructure at the edges:
 
@@ -198,7 +210,7 @@ schema-constrained generation, embeddings, and tool-bound research stages.
 | Research chat | Classify intent, resolve follow-ups, choose research tools, and plan the final answer | Apply quotas, retrieve filing chunks, bind citations, persist streams, and recover partial answers |
 | Market analysis | Select up to three specialized playbooks and explain computed evidence | Fetch Yahoo payloads and calculate valuation, liquidity, earnings, options, and financial metrics |
 
-Use this judging profile to run every reasoning stage through GPT-5.6:
+Use this profile to run every reasoning stage through GPT-5.6:
 
 ```dotenv
 OPENAI_API_KEY=replace-with-openai-key
@@ -220,7 +232,7 @@ CHAT_INDEX_SCHEMA_VERSION=filing-chunk.v2
 
 Model selection remains explicit through environment variables. The checked-in
 templates use `gpt-5-mini` as a cost-aware local fallback, while the GPT-5.6
-profile above activates the hackathon configuration without changing provider
+profile above selects GPT-5.6 for every stage without changing provider
 contracts or business logic.
 
 Implementation entry points:
@@ -242,13 +254,10 @@ Implementation entry points:
 
 Official reference: [OpenAI, GPT-5.6 model guide](https://developers.openai.com/api/docs/guides/latest-model.md).
 
-## Key technical decisions
+## Further design notes
 
 | Decision | Why it matters | Decision record |
 |---|---|---|
-| AI proposes; deterministic services publish | Model judgment remains useful while source, quota, schema, and persistence guarantees stay testable | [Platform design](docs/superpowers/specs/2026-07-13-us-equity-research-platform-design.md) |
-| Every important claim carries a durable excerpt | Investors and judges can inspect the evidence behind an answer | [Research chat design](docs/superpowers/specs/2026-07-14-company-research-chat-design.md) |
-| Graph edges separate verified relationships from potential leads | Sparse corporate disclosures can be represented without overstating confidence | [Agentic graph design](docs/superpowers/specs/2026-07-14-agentic-supply-chain-graph-design.md) |
 | Market analysis uses bounded specialist playbooks | Tool selection stays interpretable and computed metrics remain reproducible | [`market_analysis_skills.py`](backend/app/chat/market/market_analysis_skills.py) |
 | Deployment providers sit behind contracts | Docker and Vercel+VPS share domain logic and Redis/RQ workers while using different object-storage adapters | [Deployment guide](docs/deployment.md) |
 
@@ -413,6 +422,8 @@ environment so same-origin mutation checks remain valid behind a proxy.
 
 ### Vercel + VPS
 
+[![Deploy EquityLens Web with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens&project-name=equitylens&env=BACKEND_URL%2CNEXT_PUBLIC_GOOGLE_CLIENT_ID%2CGUEST_SIGNING_SECRET%2CCOOKIE_SECURE&envDefaults=%7B%22COOKIE_SECURE%22%3A%22true%22%7D&envDescription=Deploy%20the%20Next.js%20web%20app%20after%20the%20VPS%20API%20is%20ready.&envLink=https%3A%2F%2Fgithub.com%2FLinon419%2Fequitylens%2Fblob%2Fmain%2Fdeploy%2Fvercel%2FREADME.md)
+
 EquityLens uses a hybrid production profile:
 
 1. Vercel builds only the `web` Service from `frontend/`.
@@ -512,7 +523,7 @@ The complete source-by-source policy is recorded in
   earnings-release exhibits, and XBRL Company Facts. Set `SEC_USER_AGENT` to an
   application name and monitored contact email, and respect the SEC's published
   automated-access policy.
-- `MARKET_DATA_PROVIDER=synthetic` is the judge-safe profile. It serves
+- `MARKET_DATA_PROVIDER=synthetic` is the credential-free profile. It serves
   deterministic fabricated quotes from repository code, labels every snapshot
   `synthetic-evaluation-v1`, and disables direct Yahoo market-analysis
   collection in research chat.
