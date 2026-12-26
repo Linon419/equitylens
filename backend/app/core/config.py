@@ -156,7 +156,7 @@ class Settings(BaseSettings):
     CHAT_WEB_SEARCH_PROVIDER: WebSearchProviderName = WebSearchProviderName.TAVILY
     CHAT_TAVILY_SEARCH_DEPTH: TavilySearchDepth = TavilySearchDepth.BASIC
     CHAT_TAVILY_MAX_RESULTS: int = 5
-    CHAT_EMBEDDING_MODEL: str = "nvidia/nemotron-3-embed-1b"
+    CHAT_EMBEDDING_MODEL: str = "text-embedding-3-large"
     CHAT_EMBEDDING_DIMENSIONS: int = 2_048
     CHAT_EMBEDDING_API_KEY: str | None = None
     CHAT_EMBEDDING_BASE_URL: str | None = None

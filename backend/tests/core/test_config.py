@@ -256,7 +256,7 @@ def test_chat_defaults_follow_approved_contract() -> None:
     assert value.CHAT_WEB_SEARCH_PROVIDER == "tavily"
     assert value.CHAT_TAVILY_SEARCH_DEPTH == "basic"
     assert value.CHAT_TAVILY_MAX_RESULTS == 5
-    assert value.CHAT_EMBEDDING_MODEL == "nvidia/nemotron-3-embed-1b"
+    assert value.CHAT_EMBEDDING_MODEL == "text-embedding-3-large"
     assert value.CHAT_EMBEDDING_DIMENSIONS == 2_048
     assert value.CHAT_PROMPT_VERSION == "company-chat.2026-07-15-market-analysis"
     assert value.CHAT_ANSWER_SCHEMA_VERSION == "company-chat.v1"

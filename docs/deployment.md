@@ -76,7 +76,7 @@ reports completion.
 | `CHAT_WEB_SEARCH_PROVIDER` | `tavily` by default; `openai` keeps the Responses fallback |
 | `CHAT_TAVILY_SEARCH_DEPTH` | Tavily relevance/cost mode; default `basic` uses one credit per query |
 | `CHAT_TAVILY_MAX_RESULTS` | Tavily candidates returned per query; default `5` |
-| `CHAT_EMBEDDING_MODEL` | Filing chunk embedding model; default `nvidia/nemotron-3-embed-1b` |
+| `CHAT_EMBEDDING_MODEL` | Filing chunk embedding model; default `text-embedding-3-large` |
 | `CHAT_EMBEDDING_DIMENSIONS` | pgvector half-vector dimensions; default `2048` |
 | `CHAT_MODEL_OVERRIDE` | Optional chat-specific model |
 | `CHAT_PROMPT_VERSION` | Persisted chat prompt identity |
@@ -118,7 +118,7 @@ RESEARCH_MODEL=deepseek-v4-pro
 CHAT_MODEL_OVERRIDE=deepseek-v4-flash
 SUPPLY_CHAIN_GRAPH_MODEL_OVERRIDE=deepseek-v4-flash
 SUPPLY_CHAIN_GRAPH_PRECOMPUTE_ENABLED=true
-CHAT_EMBEDDING_MODEL=nvidia/nemotron-3-embed-1b
+CHAT_EMBEDDING_MODEL=text-embedding-3-large
 CHAT_EMBEDDING_DIMENSIONS=2048
 CHAT_INDEX_SCHEMA_VERSION=filing-chunk.v2
 ```
