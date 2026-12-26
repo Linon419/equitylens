@@ -47,7 +47,12 @@ docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
 mv "$TEMP_FILE" "$BACKUP_FILE"
 trap - EXIT INT TERM
 
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T api \
+ACTIVE_SLOT=$(cat "$SCRIPT_DIR/state/active-slot" 2>/dev/null || true)
+if [ -z "$ACTIVE_SLOT" ]; then
+  echo "Local backup saved at $BACKUP_FILE, but no active slot is recorded; run deploy.sh before the offsite upload." >&2
+  exit 1
+fi
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile "$ACTIVE_SLOT" exec -T "api-$ACTIVE_SLOT" \
   python -m app.maintenance.database_backup "database-backups/$NAME" < "$BACKUP_FILE"
 find "$BACKUP_DIR" -type f -name 'equitylens-*.dump' \
   -mtime "+$((LOCAL_RETENTION_DAYS - 1))" -delete

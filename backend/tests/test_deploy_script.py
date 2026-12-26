@@ -1,4 +1,4 @@
-"""Runs deploy/vps/deploy.sh against stubbed docker and curl commands."""
+"""Runs the deploy/vps scripts against stubbed docker and curl commands."""
 
 import os
 import shutil
@@ -70,18 +70,24 @@ def vps(tmp_path):
             (repo / "deploy" / "vps" / ".env").write_text(
                 f"API_DOMAIN={DOMAIN}\n"
                 "REVERSE_PROXY_MODE=external\n"
+                "POSTGRES_DB=equitylens\n"
+                "POSTGRES_USER=equitylens\n"
                 f"EXTERNAL_RELOAD_CMD={reload_cmd}\n"
             )
 
         def deploy(self, *args):
+            return self.run("deploy.sh", *args)
+
+        def run(self, script, *args):
             return subprocess.run(
-                ["sh", str(repo / "deploy" / "vps" / "deploy.sh"), *args],
+                ["sh", str(repo / "deploy" / "vps" / script), *args],
                 env={
                     **os.environ,
                     "PATH": f"{stubs}:{os.environ['PATH']}",
                     "CALLS": str(calls),
                     "PROXY_CONF": str(proxy_conf),
                     "STUB_API_VERSION": version,
+                    "BACKUP_DIR": str(tmp_path / "backups"),
                 },
                 capture_output=True,
                 text=True,
@@ -154,3 +160,15 @@ def test_rollback_returns_to_the_previous_slot(vps) -> None:
     assert result.returncode == 0, result.stderr
     assert (vps.state / "active-slot").read_text().strip() == "blue"
     assert '"blue"' in vps.proxy_conf.read_text()
+
+
+def test_backup_uploads_through_the_active_slot(vps) -> None:
+    before_first_deploy = vps.run("backup-postgres.sh")
+    assert before_first_deploy.returncode == 1
+    assert "no active slot" in before_first_deploy.stderr
+
+    assert vps.deploy().returncode == 0
+    result = vps.run("backup-postgres.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert "exec -T api-blue python -m app.maintenance.database_backup" in vps.calls()
